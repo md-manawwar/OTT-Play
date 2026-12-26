@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; img-src 'self' file: data:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <title>OTT Play</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="mode-home">
+  <!-- HOME SCREEN -->
+  <div id="home-view" class="home-view">
+    <header class="titlebar" id="home-drag-bar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <rect x="2" y="2" width="20" height="20" rx="6" fill="#18181b" stroke="#ff8c00" stroke-width="1.6" />
+            <path d="M9.5 7.5L16.5 12L9.5 16.5V7.5Z" fill="#ff8c00" />
+          </svg>
+        </div>
+        <span class="brand-name">OTT <span class="accent">PLAY</span></span>
+
+        <nav class="home-nav no-drag" aria-label="Library Navigation">
+          <button id="nav-library" class="home-nav-btn active" type="button">Library</button>
+          <button id="nav-all-videos" class="home-nav-btn" type="button">All Videos</button>
+        </nav>
+      </div>
+
+      <div class="titlebar-actions no-drag">
+        <div class="search-wrap">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="7" />
+            <path d="M20 20l-3.5-3.5" stroke-linecap="round" />
+          </svg>
+          <input id="library-search" type="text" placeholder="Search folders or shows..." autocomplete="off" />
+        </div>
+
+        <button id="btn-refresh-lib" class="btn btn-ghost" title="Refresh Library">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" stroke-linecap="round" />
+            <polyline points="21 3 21 9 15 9" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>Refresh</span>
+        </button>
+
+        <button id="btn-add-folder" class="btn btn-primary">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M12 5v14M5 12h14" stroke-linecap="round" />
+          </svg>
+          <span>Add Folder</span>
+        </button>
+
+        <button id="btn-home-settings" class="win-btn settings-gear-btn" type="button" title="Player Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+
+        <div class="win-controls">
+          <button id="home-win-min" class="win-btn" title="Minimize">
+            <svg viewBox="0 0 12 12"><line x1="2" y1="6" x2="10" y2="6" stroke="currentColor" stroke-width="1.4" /></svg>
+          </button>
+          <button id="home-win-max" class="win-btn" title="Maximize">
+            <svg viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>
+          </button>
+          <button id="home-win-close" class="win-btn win-close" title="Close">
+            <svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="home-content">
+      <div id="library-view" class="home-tab-panel">
+        <!-- Continue Watching Section -->
+        <section id="continue-section" class="library-section hidden">
+          <div class="section-header">
+            <h2>Continue Watching</h2>
+            <span class="section-sub">Resume right where you left off</span>
+          </div>
+          <div class="continue-wrap">
+            <button id="cw-scroll-left" class="cw-scroll-btn cw-scroll-left hidden" type="button" title="Scroll left" aria-label="Scroll left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                <path d="M15 6l-6 6 6 6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+            <div id="continue-row" class="continue-row"></div>
+            <button id="cw-scroll-right" class="cw-scroll-btn cw-scroll-right hidden" type="button" title="Scroll right" aria-label="Scroll right">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                <path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+          </div>
+        </section>
+
+        <!-- Folder Playlists Library -->
+        <section class="library-section">
+          <div class="section-header">
+            <h2>Your Library</h2>
+            <span id="library-count" class="section-sub">0 folders</span>
+          </div>
+          <div id="library-grid" class="library-grid"></div>
+
+          <div id="empty-library" class="empty-state hidden">
+            <div class="empty-icon">
+              <svg viewBox="0 0 48 48" fill="none">
+                <rect x="4" y="8" width="40" height="32" rx="8" stroke="#ff8c00" stroke-width="2.2" fill="rgba(255,140,0,0.08)" />
+                <path d="M20 17.5L31 24L20 30.5V17.5Z" fill="#ff8c00" />
+              </svg>
+            </div>
+            <h3>Your Offline OTT Library is Empty</h3>
+            <p>Add any Movies or Web Series folder from your PC. OTT Play automatically sorts episodes naturally, extracts previews, and remembers your exact progress &amp; tracks.</p>
+            <button id="btn-empty-add" class="btn btn-primary btn-lg">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M12 5v14M5 12h14" stroke-linecap="round" />
+              </svg>
+              <span>Add Video Folder</span>
+            </button>
+          </div>
+        </section>
+      </div>
+
+      <!-- ALL VIDEOS VIEW -->
+      <div id="all-videos-view" class="home-tab-panel hidden">
+        <section class="library-section">
+          <div class="section-header">
+            <div>
+              <h2>All Videos</h2>
+              <span id="all-videos-count" class="section-sub">0 videos</span>
+            </div>
+            <div class="all-videos-header-actions">
+              <span id="pc-scan-last" class="scan-last-label"></span>
+              <button id="btn-hidden-folders" class="btn btn-ghost btn-sm hidden" type="button" title="Manage hidden folders">
+                Hidden Folders (<span id="hidden-folders-count">0</span>)
+              </button>
+              <button id="btn-open-scan-modal" class="btn btn-ghost btn-sm" type="button" title="Choose specific folders or drives to scan">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
+                </svg>
+                <span id="btn-scan-label">Scan Settings</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="all-videos-toolbar">
+            <div class="filter-pills" id="av-source-pills">
+              <button class="filter-pill active" data-source-filter="all" type="button">All</button>
+              <button class="filter-pill" data-source-filter="library" type="button">Library Folders</button>
+              <button class="filter-pill" data-source-filter="scan" type="button">Other Locations</button>
+              <button class="filter-pill" data-source-filter="appdata" type="button" id="pill-appdata-source">App Data (<span id="appdata-count">0</span>)</button>
+            </div>
+
+            <div class="av-toolbar-right">
+              <button id="btn-select-mode" class="filter-pill" type="button" title="Select videos to rename or move to Recycle Bin">Select</button>
+              <button id="btn-av-group-mode" class="filter-pill" type="button" title="Toggle Flat Grid / Group by Folder">By Folder</button>
+              <button id="btn-av-size-filter" class="filter-pill active" type="button" title="Toggle minimum file size filter">&ge; 10 MB</button>
+
+              <select id="av-sort-select" class="av-sort-select" title="Sort Videos">
+                <option value="newest">Sort: Newest</option>
+                <option value="name">Sort: Name (A–Z)</option>
+                <option value="size">Sort: Size (Largest)</option>
+                <option value="duration">Sort: Duration (Longest)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Smart Category Filter Chips (or App Data Local/Roaming sub-filters) -->
+          <div class="av-category-bar">
+            <div class="filter-pills" id="av-category-pills">
+              <button class="filter-pill cat-pill active" data-cat-filter="all" type="button">All Categories</button>
+              <button class="filter-pill cat-pill" data-cat-filter="movies" type="button">Movies</button>
+              <button class="filter-pill cat-pill" data-cat-filter="episodes" type="button">Episodes</button>
+              <button class="filter-pill cat-pill" data-cat-filter="clips" type="button">Clips / Shorts</button>
+              <button class="filter-pill cat-pill" data-cat-filter="duplicates" type="button">Duplicates</button>
+            </div>
+            <div class="filter-pills hidden" id="av-appdata-zone-pills">
+              <button class="filter-pill cat-pill active" data-appdata-zone="all" type="button">All App Data</button>
+              <button class="filter-pill cat-pill" data-appdata-zone="local" type="button">Local</button>
+              <button class="filter-pill cat-pill" data-appdata-zone="roaming" type="button">Roaming</button>
+            </div>
+            <button id="btn-select-extra-dups" class="btn btn-ghost btn-sm hidden" type="button">Select Extra Copies</button>
+          </div>
+
+          <!-- Live Scan Progress Banner -->
+          <div id="pc-scan-progress" class="scan-progress-banner hidden">
+            <div class="scan-progress-top">
+              <div class="scan-progress-info">
+                <span class="scan-spinner"></span>
+                <span id="scan-status-text">Scanning folders...</span>
+              </div>
+              <button id="btn-cancel-scan" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+            </div>
+            <div class="scan-current-dir" id="scan-current-dir"></div>
+            <div class="scan-bar-track"><div class="scan-bar-indeterminate"></div></div>
+          </div>
+
+          <div id="all-videos-grid" class="all-videos-grid"></div>
+
+          <div id="empty-all-videos" class="empty-state hidden">
+            <div class="empty-icon">
+              <svg viewBox="0 0 48 48" fill="none">
+                <circle cx="22" cy="22" r="14" stroke="#ff8c00" stroke-width="2.4" fill="rgba(255,140,0,0.08)" />
+                <path d="M32 32l9 9" stroke="#ff8c00" stroke-width="3" stroke-linecap="round" />
+              </svg>
+            </div>
+            <h3>No Videos Match Yet</h3>
+            <p>Videos from your Library folders appear here automatically. Click <strong>Scan Settings</strong> to choose specific folders or drives to scan.</p>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Non-intrusive Home Toast -->
+    <div id="home-toast" class="home-toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- Floating Bottom-Right GitHub Profile Button (Home screen only) -->
+    <button id="btn-home-profile" class="home-profile-fab" type="button" title="GitHub Profile" aria-label="GitHub Profile">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2z" />
+      </svg>
+    </button>
+
+    <!-- Floating Bulk Action Bar (Select Mode) -->
+    <div id="bulk-action-bar" class="bulk-action-bar hidden">
+      <div class="bulk-summary">
+        <span id="bulk-count">0 selected</span>
+        <span id="bulk-size" class="bulk-size">(0 MB)</span>
+      </div>
+      <div class="bulk-actions">
+        <button id="btn-bulk-select-all" class="btn btn-ghost btn-sm" type="button">Select All</button>
+        <button id="btn-bulk-clear" class="btn btn-ghost btn-sm" type="button">Clear</button>
+        <button id="btn-bulk-rename" class="btn btn-ghost btn-sm" type="button" title="Rename (F2)">Rename</button>
+        <button id="btn-bulk-trash" class="btn btn-danger btn-sm" type="button" title="Move to Recycle Bin (Delete)">Move to Recycle Bin</button>
+        <button id="btn-bulk-cancel" class="btn btn-ghost btn-sm" type="button" title="Exit Select Mode (Esc)">Cancel</button>
+      </div>
+    </div>
+
+    <!-- Right-Click Context Menu -->
+    <div id="card-context-menu" class="context-menu hidden" role="menu">
+      <button class="ctx-item" data-ctx="play" type="button">Play</button>
+      <button class="ctx-item" data-ctx="rename" type="button">Rename</button>
+      <button class="ctx-item" data-ctx="locate" type="button">Open File Location</button>
+      <button class="ctx-item" data-ctx="watched" type="button">Mark as Watched</button>
+      <button class="ctx-item" data-ctx="hide-folder" type="button">Hide Folder from All Videos</button>
+      <div class="popup-divider popup-divider-tight"></div>
+      <button class="ctx-item ctx-danger" data-ctx="trash" type="button">Move to Recycle Bin</button>
+    </div>
+
+    <!-- Rename Modal -->
+    <div id="rename-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card modal-sm">
+        <div class="modal-header">
+          <h3>Rename Video</h3>
+          <button id="btn-close-rename" class="popup-close" type="button">&times;</button>
+        </div>
+        <div class="rename-input-group">
+          <input id="rename-input" type="text" autocomplete="off" spellcheck="false" />
+          <span id="rename-ext-badge" class="rename-ext-badge">.mp4</span>
+        </div>
+        <div id="rename-error" class="modal-error hidden"></div>
+        <label id="rename-sub-wrap" class="checkbox-label hidden">
+          <input id="rename-sub-check" type="checkbox" checked />
+          <span id="rename-sub-label">Also rename matching subtitle</span>
+        </label>
+        <div class="modal-actions">
+          <button id="btn-rename-cancel" class="btn btn-ghost" type="button">Cancel</button>
+          <button id="btn-rename-confirm" class="btn btn-primary" type="button">Rename</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Recycle Bin Confirmation Modal -->
+    <div id="trash-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card modal-sm">
+        <div class="modal-header">
+          <h3>Move to Recycle Bin?</h3>
+          <button id="btn-close-trash" class="popup-close" type="button">&times;</button>
+        </div>
+        <p id="trash-summary" class="modal-desc"></p>
+        <ul id="trash-preview-list" class="trash-preview-list"></ul>
+        <p class="modal-note">Selected files will be moved to the <strong>Windows Recycle Bin (recoverable)</strong>.</p>
+        <div class="modal-actions">
+          <button id="btn-trash-cancel" class="btn btn-ghost" type="button">Cancel</button>
+          <button id="btn-trash-confirm" class="btn btn-danger" type="button">Move to Recycle Bin</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Remove Folder from Library Confirmation Modal -->
+    <div id="remove-folder-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card modal-sm">
+        <div class="modal-header">
+          <h3>Remove Folder from Library?</h3>
+          <button id="btn-close-remove-folder" class="popup-close" type="button">&times;</button>
+        </div>
+        <div class="rf-meta-box">
+          <div id="rf-name" class="rf-name"></div>
+          <div id="rf-path" class="rf-path"></div>
+          <div id="rf-count" class="rf-count"></div>
+        </div>
+        <p class="modal-note">This only removes the folder from <strong>Your Library</strong>. Your actual video files on disk will <strong>NOT</strong> be deleted.</p>
+        <div class="modal-actions">
+          <button id="btn-remove-folder-cancel" class="btn btn-ghost" type="button">Cancel</button>
+          <button id="btn-remove-folder-confirm" class="btn btn-danger" type="button">Remove Folder</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Hidden Folders Modal -->
+    <div id="hidden-folders-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Hidden Folders</h3>
+          <button id="btn-close-hidden-modal" class="popup-close" type="button">&times;</button>
+        </div>
+        <p class="modal-desc">These folders are hidden from <strong>All Videos</strong> only. Your files remain untouched on disk.</p>
+        <div id="hidden-folders-list" class="scan-roots-list"></div>
+        <div class="modal-actions">
+          <button id="btn-hidden-modal-done" class="btn btn-primary" type="button">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- PC SCAN PICKER MODAL -->
+    <div id="pc-scan-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Scan PC for Videos</h3>
+          <button id="btn-close-scan-modal" class="popup-close" type="button">&times;</button>
+        </div>
+        <p class="modal-desc">Choose which folders or drives to scan. System, hidden, temp, and developer folders (Windows, Program Files, node_modules, .git) are safely skipped; non-hidden AppData media appears under App Data.</p>
+        <div id="scan-roots-list" class="scan-roots-list"></div>
+        <div class="modal-option-row">
+          <label class="checkbox-label">
+            <input id="scan-min-size-check" type="checkbox" checked />
+            <span>Skip small clips under 10 MB (recommended)</span>
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-scan-modal-cancel" class="btn btn-ghost" type="button">Cancel</button>
+          <button id="btn-scan-modal-start" class="btn btn-primary" type="button">Start Scan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- VIDEO PLAYER OVERLAY SCREEN -->
+  <div id="player-view" class="player-view hidden">
+    <!-- Video-only black dim layer (confined strictly to active video pane, below all UI/drawer/HUDs) -->
+    <div id="video-dim-layer" class="video-dim-layer"></div>
+    <!-- Transparent clickable surface over MPV video -->
+    <div id="video-hit-area" class="video-hit-area"></div>
+
+    <!-- Top Overlay Bar -->
+    <header class="player-top-bar hud-element">
+      <div class="player-top-left">
+        <button id="btn-back" class="circle-btn" title="Back to Library">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M19 12H5M11 6l-6 6 6 6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <div class="player-title-group">
+          <div id="player-title" class="player-title" title="">Loading...</div>
+          <div id="player-meta" class="player-meta"></div>
+        </div>
+      </div>
+
+      <div class="player-top-right">
+        <button id="btn-top-episodes" class="circle-btn" title="Episodes / Playlist (Ctrl+L)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="4" y="5" width="16" height="14" rx="2.5" />
+            <path d="M9 5v14M13 9h4M13 13h4" stroke-linecap="round" />
+          </svg>
+        </button>
+        <button id="player-win-min" class="circle-btn circle-btn-sm" title="Minimize">
+          <svg viewBox="0 0 12 12"><line x1="2.5" y1="6" x2="9.5" y2="6" stroke="currentColor" stroke-width="1.5" /></svg>
+        </button>
+        <button id="player-win-close" class="circle-btn circle-btn-sm" title="Close Player (Back to Library / S)">
+          <svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Center Play Button (when paused) -->
+    <button id="center-play-btn" class="center-play-btn hidden" title="Play (Space)">
+      <svg viewBox="0 0 24 24" fill="currentColor">
+        <path d="M8 5.5v13l11-6.5-11-6.5z" />
+      </svg>
+    </button>
+
+    <!-- Transient Seek / Action HUD -->
+    <div id="action-hud" class="action-hud hidden"></div>
+
+    <!-- Vertical Brightness HUD (left 20% mouse wheel — real Windows hardware brightness) -->
+    <div id="brightness-hud" class="side-osd brightness-hud hidden">
+      <div class="side-osd-pct" id="brightness-hud-pct">100%</div>
+      <div class="side-osd-track">
+        <div class="side-osd-fill" id="brightness-hud-fill" style="height: 100%"></div>
+      </div>
+      <div class="side-osd-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="4.2" fill="currentColor" stroke="none" />
+          <path d="M12 2.5v2.3M12 19.2v2.3M4.93 4.93l1.63 1.63M17.44 17.44l1.63 1.63M2.5 12h2.3M19.2 12h2.3M4.93 19.07l1.63-1.63M17.44 6.56l1.63-1.63" stroke-linecap="round" />
+        </svg>
+      </div>
+    </div>
+
+    <!-- Vertical Volume HUD (right half mouse wheel / Up-Down arrows) -->
+    <div id="volume-hud" class="side-osd volume-hud hidden">
+      <div class="side-osd-pct" id="volume-hud-pct">100%</div>
+      <div class="side-osd-track">
+        <div class="side-osd-fill" id="volume-hud-fill" style="height: 100%"></div>
+      </div>
+      <div class="side-osd-icon" id="volume-hud-icon">
+        <svg viewBox="0 0 24 24" fill="currentColor">
+          <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z" />
+        </svg>
+      </div>
+    </div>
+
+    <!-- Bottom Controls & Seek Bar -->
+    <footer class="player-bottom-wrap hud-element">
+      <!-- Seek Bar -->
+      <div class="seek-row">
+        <span id="time-current" class="time-label">0:00</span>
+        <div id="seek-bar" class="seek-bar">
+          <div class="seek-track">
+            <div id="ab-loop-marker" class="ab-loop-marker hidden"></div>
+            <div id="seek-fill" class="seek-fill" style="width: 0%"></div>
+            <div id="seek-thumb" class="seek-thumb" style="left: 0%"></div>
+          </div>
+          <div id="seek-preview" class="seek-preview hidden">
+            <img id="seek-preview-img" class="hidden" alt="" />
+            <div id="seek-preview-time" class="seek-preview-time">0:00</div>
+          </div>
+        </div>
+        <span id="time-total" class="time-label time-toggle" title="Click to toggle Remaining / Total time">0:00</span>
+      </div>
+
+      <!-- Main Bottom Bar (all controls neatly aligned, no floating detached pills) -->
+      <div class="controls-bar">
+        <div class="controls-left">
+          <button id="btn-play-pause" class="ctrl-btn" title="Play/Pause (Space)">
+            <svg id="icon-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>
+            <svg id="icon-pause" class="hidden" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" /></svg>
+          </button>
+
+          <button id="btn-rew-10" class="ctrl-btn ctrl-skip" title="Rewind 10s">
+            <svg viewBox="0 0 28 28" fill="none">
+              <path d="M9.8 6.4A9.2 9.2 0 1 1 5 14.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+              <path d="M9.8 2.8L9.6 6.8L13.5 6.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+              <text x="14" y="18.2" text-anchor="middle" fill="currentColor" font-size="9.5" font-weight="800" font-family="Segoe UI, sans-serif">10</text>
+            </svg>
+          </button>
+
+          <button id="btn-fwd-10" class="ctrl-btn ctrl-skip" title="Forward 10s">
+            <svg viewBox="0 0 28 28" fill="none">
+              <path d="M18.2 6.4A9.2 9.2 0 1 0 23 14.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+              <path d="M18.2 2.8L18.4 6.8L14.5 6.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+              <text x="14" y="18.2" text-anchor="middle" fill="currentColor" font-size="9.5" font-weight="800" font-family="Segoe UI, sans-serif">10</text>
+            </svg>
+          </button>
+
+          <div class="ep-nav-pills">
+            <button id="btn-prev-ep" class="pill-btn" title="Previous (P)">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" /></svg>
+              <span class="pill-label">Prev</span>
+            </button>
+            <button id="btn-next-ep" class="pill-btn" title="Next (N)">
+              <span class="pill-label">Next</span>
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
+            </button>
+          </div>
+
+          <div class="volume-control">
+            <button id="btn-mute" class="ctrl-btn" title="Mute (M)">
+              <svg id="icon-vol-high" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z" />
+              </svg>
+              <svg id="icon-vol-muted" class="hidden" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z" />
+              </svg>
+            </button>
+            <div class="volume-slider-wrap">
+              <input id="volume-slider" class="volume-slider ott-range" type="range" min="0" max="200" step="5" value="100" title="Volume (0%–200%)" />
+              <span class="volume-tick-100" title="100% normal"></span>
+              <div id="volume-tooltip" class="volume-tooltip hidden">100%</div>
+            </div>
+            <span id="ab-loop-badge" class="ab-loop-badge hidden" title="A-B Loop (Shift+L)">A–B</span>
+          </div>
+        </div>
+
+        <div class="controls-right">
+          <button id="btn-skip-intro" class="pill-btn pill-skip-intro hidden" title="Skip Intro (I)">Skip +85s</button>
+          <button id="btn-auto-next" class="pill-btn pill-toggle active" title="Toggle Auto-Next">
+            <span class="pill-dot"></span>
+            <span class="pill-label">Auto-Next</span>
+          </button>
+
+          <button id="btn-loop" class="ctrl-btn loop-btn" type="button" title="Loop: Off (L)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="17 2 21 6 17 10" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M3 11V9a3 3 0 0 1 3-3h15" stroke-linecap="round" />
+              <polyline points="7 22 3 18 7 14" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M21 13v2a3 3 0 0 1-3 3H3" stroke-linecap="round" />
+            </svg>
+            <span id="loop-badge" class="loop-badge hidden">1</span>
+          </button>
+
+          <button id="btn-sleep-timer" class="ctrl-btn sleep-btn" type="button" title="Sleep Timer (Alt+T)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span id="sleep-badge" class="sleep-badge hidden"></span>
+          </button>
+
+          <button id="btn-episodes" class="ctrl-text-btn" title="Episodes / Playlist (Ctrl+L)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M6 15l6-6 6 6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span id="btn-episodes-label">EPISODES</span>
+          </button>
+
+          <button id="btn-speed" class="ctrl-text-btn" title="Playback Speed ([ / ] / =)">1x</button>
+
+          <button id="btn-screen" class="ctrl-btn" title="Screen Aspect, Crop &amp; Rotate (A / C / R)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <rect x="3" y="5" width="18" height="14" rx="2.5" />
+              <rect x="7" y="8.5" width="10" height="7" rx="1" stroke-width="1.5" />
+            </svg>
+          </button>
+
+          <button id="btn-audio" class="ctrl-badge-btn" title="Audio Track (B)">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z" />
+            </svg>
+            <span id="audio-badge-label">AUDIO</span>
+          </button>
+
+          <button id="btn-subtitles" class="ctrl-badge-btn sub-off" title="Subtitles (V / Shift+V)">
+            <span class="cc-box">CC</span>
+            <span id="sub-badge-label">OFF</span>
+          </button>
+
+          <button id="btn-pip" class="ctrl-btn" title="Picture in Picture (Alt+P)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <rect x="3" y="5" width="18" height="14" rx="2.5" />
+              <rect x="11.5" y="11" width="7" height="5.5" rx="1" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+
+          <button id="btn-fullscreen" class="ctrl-btn" title="Fullscreen (F)">
+            <svg id="icon-fs-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <svg id="icon-fs-exit" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </footer>
+
+    <!-- POPUPS (anchored above bottom-right controls) -->
+    <!-- Speed Popup -->
+    <div id="popup-speed" class="ott-popup hidden" role="dialog">
+      <div class="popup-header">
+        <span>PLAYBACK SPEED</span>
+        <button class="popup-close" data-close-popup>&times;</button>
+      </div>
+      <div id="speed-list" class="popup-list"></div>
+    </div>
+
+    <!-- Screen Aspect / Zoom Popup -->
+    <div id="popup-screen" class="ott-popup ott-popup-wide hidden" role="dialog">
+      <div class="popup-header">
+        <span id="screen-popup-title">SCREEN</span>
+        <button class="popup-close" data-close-popup>&times;</button>
+      </div>
+      <div class="popup-section-label">Display</div>
+      <div id="display-mode-row" class="segmented-row">
+        <button class="seg-btn active" data-display="fit">Fit</button>
+        <button class="seg-btn" data-display="crop">Crop</button>
+        <button class="seg-btn" data-display="stretch">Stretch</button>
+      </div>
+      <div class="popup-section-label">Aspect Ratio</div>
+      <div id="aspect-ratio-row" class="segmented-row segmented-wrap">
+        <button class="seg-btn active" data-aspect="default">Default</button>
+        <button class="seg-btn" data-aspect="16:9">16:9</button>
+        <button class="seg-btn" data-aspect="4:3">4:3</button>
+        <button class="seg-btn" data-aspect="21:9">21:9</button>
+        <button class="seg-btn" data-aspect="16:10">16:10</button>
+        <button class="seg-btn" data-aspect="5:4">5:4</button>
+      </div>
+      <div class="popup-section-label popup-label-row">
+        <span>Rotate</span>
+        <span id="screen-rotate-val" class="slider-val">0&deg;</span>
+      </div>
+      <div id="rotate-mode-row" class="segmented-row">
+        <button class="seg-btn active" data-rotate="0">0&deg;</button>
+        <button class="seg-btn" data-rotate="90">90&deg;</button>
+        <button class="seg-btn" data-rotate="180">180&deg;</button>
+        <button class="seg-btn" data-rotate="270">270&deg;</button>
+      </div>
+    </div>
+
+    <!-- Audio Tracks Popup -->
+    <div id="popup-audio" class="ott-popup hidden" role="dialog">
+      <div class="popup-header">
+        <span>AUDIO TRACKS</span>
+        <div class="popup-header-btns">
+          <button class="popup-close" id="btn-audio-settings" title="Default Audio Settings">&#9881;</button>
+          <button class="popup-close" data-close-popup>&times;</button>
+        </div>
+      </div>
+      <button id="btn-dialogue-boost" class="popup-toggle-row" type="button">
+        <span>Audio Boost / Dialogue Normalizer</span>
+        <span id="dialogue-boost-state" class="toggle-chip">OFF</span>
+      </button>
+      <div class="popup-divider popup-divider-tight"></div>
+      <div id="audio-track-list" class="popup-list"></div>
+    </div>
+
+    <!-- Subtitles Popup -->
+    <div id="popup-subtitles" class="ott-popup hidden" role="dialog">
+      <div class="popup-header">
+        <span>SUBTITLES</span>
+        <div class="popup-header-btns">
+          <button class="popup-close" id="btn-sub-settings" title="Default Subtitle Settings">&#9881;</button>
+          <button class="popup-close" data-close-popup>&times;</button>
+        </div>
+      </div>
+      <div id="subtitle-track-list" class="popup-list"></div>
+      <div class="popup-divider"></div>
+      <button id="btn-load-srt" class="popup-action-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 5v14M5 12h14" stroke-linecap="round" />
+        </svg>
+        <span>Load .SRT / .ASS File</span>
+      </button>
+      <div class="popup-slider-row">
+        <span>Subtitle Size</span>
+        <span id="sub-size-val" class="slider-val">100%</span>
+        <input id="sub-size-slider" class="ott-range" type="range" min="0.5" max="2.0" step="0.05" value="1.0" />
+      </div>
+    </div>
+
+    <!-- Sleep Timer Popup -->
+    <div id="popup-sleep" class="ott-popup ott-popup-sleep hidden" role="dialog">
+      <div class="popup-header sleep-popup-header">
+        <span>SLEEP TIMER</span>
+        <button class="popup-close" data-close-popup title="Close">&times;</button>
+      </div>
+      <div id="sleep-active-banner" class="sleep-active-banner hidden">
+        <div class="sleep-active-row">
+          <span class="sleep-active-dot"></span>
+          <span id="sleep-active-text">Timer active</span>
+        </div>
+        <div class="sleep-active-actions">
+          <button id="btn-sleep-plus5" class="btn btn-ghost btn-sm" type="button">+5 min</button>
+          <button id="btn-sleep-cancel" class="btn btn-danger btn-sm" type="button">Cancel Timer</button>
+        </div>
+      </div>
+      <div class="sleep-section">
+        <div class="sleep-section-label">Presets</div>
+        <div id="sleep-presets-top" class="sleep-presets-top">
+          <button class="sleep-pill" data-sleep-preset="off" type="button">Off</button>
+          <button class="sleep-pill" data-sleep-preset="eof" type="button">End of Video</button>
+        </div>
+        <div id="sleep-presets-grid" class="sleep-presets-grid">
+          <button class="sleep-pill" data-sleep-preset="15" type="button">15 min</button>
+          <button class="sleep-pill" data-sleep-preset="30" type="button">30 min</button>
+          <button class="sleep-pill" data-sleep-preset="45" type="button">45 min</button>
+          <button class="sleep-pill" data-sleep-preset="60" type="button">60 min</button>
+          <button class="sleep-pill" data-sleep-preset="90" type="button">90 min</button>
+          <button class="sleep-pill" data-sleep-preset="120" type="button">120 min</button>
+        </div>
+      </div>
+      <div class="sleep-section">
+        <div class="sleep-section-label">Custom (1–480 min)</div>
+        <div class="sleep-custom-row">
+          <input id="sleep-custom-input" class="sleep-custom-input" type="number" min="1" max="480" placeholder="Minutes" />
+          <button id="btn-sleep-custom-start" class="btn btn-primary sleep-start-btn" type="button">Start</button>
+        </div>
+      </div>
+      <div class="sleep-section">
+        <div class="sleep-section-label">When timer ends</div>
+        <div class="sleep-select-wrap">
+          <select id="sleep-action-select" class="sleep-action-select">
+            <option value="pause">Pause Video</option>
+            <option value="home">Return to Home</option>
+            <option value="quit">Close OTT Play</option>
+          </select>
+          <svg class="sleep-select-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M4 6l4 4 4-4" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+      </div>
+      <label class="sleep-switch-row" for="sleep-fade-check">
+        <span class="sleep-switch-text">Fade out audio (last 10s)</span>
+        <span class="sleep-switch">
+          <input id="sleep-fade-check" type="checkbox" checked />
+          <span class="sleep-switch-track">
+            <span class="sleep-switch-thumb"></span>
+          </span>
+        </span>
+      </label>
+    </div>
+
+    <!-- Up Next Auto-Next Countdown Card -->
+    <div id="up-next-card" class="up-next-card hidden" role="dialog">
+      <div class="up-next-thumb">
+        <img id="up-next-img" class="hidden" alt="" />
+      </div>
+      <div class="up-next-body">
+        <div class="up-next-kicker">UP NEXT IN <span id="up-next-sec">8</span>s</div>
+        <div id="up-next-title" class="up-next-title">Next Episode</div>
+        <div class="up-next-actions">
+          <button id="btn-up-next-play" class="btn btn-primary btn-sm" type="button">Play Now</button>
+          <button id="btn-up-next-cancel" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+        </div>
+      </div>
+      <div class="up-next-bar-track"><div id="up-next-bar-fill" class="up-next-bar-fill"></div></div>
+    </div>
+
+    <!-- EPISODES / PLAYLIST SPLIT DRAWER -->
+    <aside id="episodes-drawer" class="episodes-drawer">
+      <div class="drawer-header">
+        <div class="drawer-tabs">
+          <span id="drawer-tab-label" class="drawer-tab active">EPISODES</span>
+          <span id="drawer-folder-name" class="drawer-folder-name" title=""></span>
+        </div>
+        <button id="btn-close-drawer" class="circle-btn circle-btn-sm" title="Close Drawer (Esc)">
+          <svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
+        </button>
+      </div>
+      <div id="drawer-seasons-bar" class="drawer-seasons-bar hidden"></div>
+      <div id="drawer-summary" class="drawer-summary"></div>
+      <div id="episodes-list" class="episodes-list"></div>
+    </aside>
+
+    <!-- COMPACT PICTURE-IN-PICTURE OVERLAY (with always-rounded border & 8 corner/edge resize handles) -->
+    <div id="pip-overlay" class="pip-overlay hidden">
+      <!-- Resize Handles -->
+      <div class="pip-resize pip-resize-n no-drag" data-resize="n"></div>
+      <div class="pip-resize pip-resize-s no-drag" data-resize="s"></div>
+      <div class="pip-resize pip-resize-e no-drag" data-resize="e"></div>
+      <div class="pip-resize pip-resize-w no-drag" data-resize="w"></div>
+      <div class="pip-resize pip-resize-nw no-drag" data-resize="nw"></div>
+      <div class="pip-resize pip-resize-ne no-drag" data-resize="ne"></div>
+      <div class="pip-resize pip-resize-sw no-drag" data-resize="sw"></div>
+      <div class="pip-resize pip-resize-se no-drag" data-resize="se"></div>
+
+      <div id="pip-drag-strip" class="pip-drag-strip">
+        <span id="pip-title" class="pip-title" title="">OTT Play</span>
+        <div class="pip-top-btns no-drag">
+          <button id="pip-expand-btn" class="pip-icon-btn" title="Restore Full Player">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <button id="pip-close-btn" class="pip-icon-btn" title="Back to Library">
+            <svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="pip-body-hit" class="pip-body-hit"></div>
+
+      <div class="pip-bottom-controls no-drag">
+        <button id="pip-prev-btn" class="pip-icon-btn" title="Previous">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" /></svg>
+        </button>
+        <button id="pip-play-btn" class="pip-play-btn" title="Play/Pause">
+          <svg id="pip-icon-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>
+          <svg id="pip-icon-pause" class="hidden" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" /></svg>
+        </button>
+        <button id="pip-next-btn" class="pip-icon-btn" title="Next">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Global Settings Modal -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>OTT Play Settings</h3>
+        <button id="btn-close-settings" class="popup-close" type="button">&times;</button>
+      </div>
+      <div class="settings-form">
+        <div class="settings-row">
+          <label for="set-default-audio">Default Audio Language</label>
+          <select id="set-default-audio" class="av-sort-select settings-control">
+            <option value="file">File Default</option>
+            <option value="hi">Hindi</option>
+            <option value="en">English</option>
+            <option value="ta">Tamil</option>
+            <option value="te">Telugu</option>
+            <option value="ml">Malayalam</option>
+            <option value="kn">Kannada</option>
+            <option value="bn">Bengali</option>
+            <option value="ja">Japanese</option>
+            <option value="ko">Korean</option>
+            <option value="de">German</option>
+            <option value="es">Spanish</option>
+            <option value="fr">French</option>
+          </select>
+        </div>
+        <div class="settings-row">
+          <label for="set-default-sub">Default Subtitle Language</label>
+          <select id="set-default-sub" class="av-sort-select settings-control">
+            <option value="file">File Default</option>
+            <option value="off">Off</option>
+            <option value="en">English</option>
+            <option value="hi">Hindi</option>
+            <option value="forced">Forced Only</option>
+          </select>
+        </div>
+        <div class="settings-row">
+          <label for="set-autonext-delay">Auto-Next Countdown</label>
+          <select id="set-autonext-delay" class="av-sort-select settings-control">
+            <option value="0">Instant</option>
+            <option value="5">5 seconds</option>
+            <option value="8">8 seconds</option>
+            <option value="10">10 seconds</option>
+          </select>
+        </div>
+        <div class="settings-row">
+          <label for="set-skip-intro">Skip Intro Duration (sec)</label>
+          <input id="set-skip-intro" class="settings-num-input settings-control" type="number" min="5" max="300" step="5" value="85" />
+        </div>
+        <div class="settings-row">
+          <label class="checkbox-label">
+            <input id="set-dialogue-boost" type="checkbox" />
+            <span>Audio Boost / Dialogue Normalizer (5.1 clarity)</span>
+          </label>
+        </div>
+      </div>
+      <div class="settings-footer-note">
+        <p class="modal-note">Track precedence: per-video saved track &rarr; global default &rarr; file default.</p>
+        <button id="btn-reset-saved-tracks" class="link-reset-btn" type="button">Reset saved per-video tracks</button>
+      </div>
+      <div class="updates-section">
+        <div class="updates-top-row">
+          <div class="updates-meta">
+            <span class="updates-title">Updates</span>
+            <span id="settings-app-version" class="updates-version">Current version: v1.0.0</span>
+          </div>
+          <button id="btn-check-updates" class="btn btn-ghost btn-sm settings-control updates-check-btn" type="button">
+            <span class="update-btn-spinner hidden" aria-hidden="true"></span>
+            <span id="btn-check-updates-label">Check for Updates</span>
+          </button>
+        </div>
+        <button id="btn-all-releases" class="link-reset-btn" type="button" title="Browse and download older OTT Play releases">All Releases / Older Versions</button>
+        <div id="update-status" class="update-status hidden" role="status" aria-live="polite"></div>
+        <div id="update-available-box" class="update-available-box hidden">
+          <div class="update-av-head">
+            <span id="update-new-tag" class="update-new-tag">v1.0.0</span>
+            <span id="update-asset-size" class="update-asset-size"></span>
+          </div>
+          <div id="update-notes" class="update-notes hidden"></div>
+          <div id="update-progress-wrap" class="update-progress-wrap hidden">
+            <div class="update-progress-track">
+              <div id="update-progress-fill" class="update-progress-fill" style="width: 0%"></div>
+            </div>
+            <span id="update-progress-pct" class="update-progress-pct">0%</span>
+          </div>
+          <div class="update-av-actions">
+            <button id="btn-download-update" class="btn btn-primary btn-sm" type="button">Download Update</button>
+            <button id="btn-run-installer" class="btn btn-primary btn-sm hidden" type="button">Run Installer</button>
+            <button id="btn-view-release" class="btn btn-ghost btn-sm" type="button">View Release</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-settings-cancel" class="btn btn-ghost" type="button">Cancel</button>
+        <button id="btn-settings-done" class="btn btn-primary" type="button">Save &amp; Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Keyboard Shortcuts Cheat Sheet Modal (F1 / ?) -->
+  <div id="shortcuts-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-shortcuts">
+      <div class="modal-header">
+        <h3>Keyboard Shortcuts</h3>
+        <button id="btn-close-shortcuts" class="popup-close" type="button">&times;</button>
+      </div>
+      <div class="shortcuts-grid">
+        <div class="sc-group">
+          <div class="sc-title">Playback &amp; Seek</div>
+          <div class="sc-row"><span>Play / Pause</span><kbd>Space</kbd></div>
+          <div class="sc-row"><span>Stop &amp; Back to Home</span><kbd>S</kbd></div>
+          <div class="sc-row"><span>Screenshot (PNG)</span><kbd>Shift + S</kbd></div>
+          <div class="sc-row"><span>Next Frame</span><kbd>E</kbd></div>
+          <div class="sc-row"><span>Show Time / Duration</span><kbd>T</kbd></div>
+          <div class="sc-row"><span>Seek &minus;10s / +10s</span><kbd>&larr; / &rarr;</kbd></div>
+          <div class="sc-row"><span>Seek &minus;3s / +3s</span><kbd>Shift + &larr; / &rarr;</kbd></div>
+          <div class="sc-row"><span>Seek &minus;60s / +60s</span><kbd>Ctrl + &larr; / &rarr;</kbd></div>
+        </div>
+        <div class="sc-group">
+          <div class="sc-title">Volume, Audio &amp; Subtitles</div>
+          <div class="sc-row"><span>Volume +5% / &minus;5% (0–200%)</span><kbd>&uarr; / &darr;</kbd></div>
+          <div class="sc-row"><span>Mute / Unmute</span><kbd>M</kbd></div>
+          <div class="sc-row"><span>Cycle Audio Track</span><kbd>B</kbd></div>
+          <div class="sc-row"><span>Dialogue Normalizer</span><kbd>Ctrl + B</kbd></div>
+          <div class="sc-row"><span>Cycle Subtitle Track</span><kbd>V</kbd></div>
+          <div class="sc-row"><span>Toggle Subtitles On/Off</span><kbd>Shift + V</kbd></div>
+          <div class="sc-row"><span>Load External Subtitle</span><kbd>Alt + S</kbd></div>
+          <div class="sc-row"><span>Video Brightness &plusmn;5%</span><kbd>Ctrl+Shift+&uarr;/&darr;</kbd></div>
+        </div>
+        <div class="sc-group">
+          <div class="sc-title">Speed, View &amp; Playlist</div>
+          <div class="sc-row"><span>Speed &minus; / + (0.25x–3x)</span><kbd>[ / ]</kbd></div>
+          <div class="sc-row"><span>Reset Speed (1x)</span><kbd>=</kbd></div>
+          <div class="sc-row"><span>Cycle Aspect Ratio</span><kbd>A</kbd></div>
+          <div class="sc-row"><span>Cycle Fit / Crop / Stretch</span><kbd>C</kbd></div>
+          <div class="sc-row"><span>Fullscreen</span><kbd>F</kbd></div>
+          <div class="sc-row"><span>Next / Previous Video</span><kbd>N / P</kbd></div>
+          <div class="sc-row"><span>Cycle Loop (Off / One / All)</span><kbd>L</kbd></div>
+          <div class="sc-row"><span>A&ndash;B Loop (A &rarr; B &rarr; Off)</span><kbd>Shift + L</kbd></div>
+          <div class="sc-row"><span>Sleep Timer</span><kbd>Alt + T</kbd></div>
+        </div>
+        <div class="sc-group">
+          <div class="sc-title">OTT Extras &amp; Library</div>
+          <div class="sc-row"><span>Episodes / Playlist Drawer</span><kbd>Ctrl + L</kbd></div>
+          <div class="sc-row"><span>Skip Intro</span><kbd>I</kbd></div>
+          <div class="sc-row"><span>Rotate Video (90&deg;)</span><kbd>R / Shift+R</kbd></div>
+          <div class="sc-row"><span>Picture-in-Picture</span><kbd>Alt + P</kbd></div>
+          <div class="sc-row"><span>Settings</span><kbd>Ctrl + P</kbd></div>
+          <div class="sc-row"><span>Search / Add Folder</span><kbd>Ctrl+F / Ctrl+O</kbd></div>
+          <div class="sc-row"><span>Refresh / Rename / Delete</span><kbd>F5 / F2 / Del</kbd></div>
+          <div class="sc-row"><span>Quit OTT Play</span><kbd>Ctrl + Q</kbd></div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-shortcuts-close" class="btn btn-primary" type="button">Got it</button>
+      </div>
+    </div>
+  </div>
+
+
+  <script src="app.js"></script>
+</body>
+</html>

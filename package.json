@@ -1,0 +1,82 @@
+{
+  "name": "ott-play",
+  "version": "1.0.0",
+  "description": "OTT Play - Standalone Offline Windows Desktop Video Player",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win nsis --x64",
+    "pack": "electron-builder --dir"
+  },
+  "author": "Md Manawwar",
+  "license": "MIT",
+  "homepage": "https://github.com/md-manawwar/OTT-Play",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/md-manawwar/OTT-Play.git"
+  },
+  "bugs": {
+    "url": "https://github.com/md-manawwar/OTT-Play/issues"
+  },
+  "dependencies": {
+    "electron-store": "^8.2.0",
+    "koffi": "^3.5.1"
+  },
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.ottplay.desktop",
+    "productName": "OTT Play",
+    "copyright": "Copyright © 2026 OTT Play",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "icon.png"
+    ],
+    "asarUnpack": [
+      "node_modules/koffi/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/bin",
+        "to": "bin",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "fileAssociations": [
+      { "ext": ["mkv", "mp4", "avi", "mov", "webm", "wmv", "flv", "m4v", "ts", "mpg", "mpeg", "3gp", "3g2", "ogv", "ogm", "vob", "mts", "m2ts", "asf", "f4v", "divx", "rmvb", "rm", "mxf", "wtv", "dv"], "name": "OTT Play Video", "role": "Viewer", "icon": "build/icon.ico" }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "OTT-Play-Setup.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "OTT Play",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "include": "build/installer.nsh",
+      "artifactName": "OTT-Play-Setup.exe"
+    }
+  }
+}

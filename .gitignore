@@ -1,0 +1,64 @@
+# Dependencies & build output
+node_modules/
+dist/
+out/
+
+# Bundled large portable MPV binaries (shipped via GitHub Release installers)
+resources/bin/
+
+# Logs, environment secrets & OS junk
+*.log
+.env
+.env.*
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporary QA / debug / verification scripts
+verify*.js
+recheck*.js
+e2e-verify.js
+test-*.js
+qa-*.js
+*_verify*
+
+# Synthetic test media & subtitles
+*.mkv
+*.mp4
+*.avi
+*.mov
+*.webm
+*.wmv
+*.flv
+*.ts
+*.mts
+*.m2ts
+*.mpg
+*.mpeg
+*.3gp
+*.3g2
+*.ogv
+*.ogm
+*.vob
+*.asf
+*.f4v
+*.divx
+*.rmvb
+*.rm
+*.mxf
+*.wtv
+*.dv
+*.srt
+*.ass
+*.ssa
+*.vtt
+
+# Captured debug screenshots (keep icon.png tracked!)
+r3_*.png
+r9_*.png
+r11_*.png
+r13_*.png
+hw_*.png
+vis_*.png
+qa*.png
+00000001.png
