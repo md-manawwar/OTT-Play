@@ -1,12 +1,12 @@
 !macro customInstall
   ; Register OTT Play as a video handler for Windows 10/11 "Open with" without overriding the user's default player
   WriteRegStr HKCU "Software\Classes\OTTPlay.Video" "" "OTT Play Video File"
-  WriteRegStr HKCU "Software\Classes\OTTPlay.Video\DefaultIcon" "" "$INSTDIR\OTT Play.exe,0"
+  WriteRegStr HKCU "Software\Classes\OTTPlay.Video\DefaultIcon" "" '"$INSTDIR\OTT Play.exe",0'
   WriteRegStr HKCU "Software\Classes\OTTPlay.Video\shell\open" "" "Open with OTT Play"
   WriteRegStr HKCU "Software\Classes\OTTPlay.Video\shell\open\command" "" '"$INSTDIR\OTT Play.exe" "%1"'
 
   WriteRegStr HKCU "Software\Classes\Applications\OTT Play.exe" "FriendlyAppName" "OTT Play"
-  WriteRegStr HKCU "Software\Classes\Applications\OTT Play.exe\DefaultIcon" "" "$INSTDIR\OTT Play.exe,0"
+  WriteRegStr HKCU "Software\Classes\Applications\OTT Play.exe\DefaultIcon" "" '"$INSTDIR\OTT Play.exe",0'
   WriteRegStr HKCU "Software\Classes\Applications\OTT Play.exe\shell\open\command" "" '"$INSTDIR\OTT Play.exe" "%1"'
 
   WriteRegStr HKCU "Software\OTTPlay\Capabilities" "ApplicationName" "OTT Play"

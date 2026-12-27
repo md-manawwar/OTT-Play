@@ -2,6 +2,7 @@
 node_modules/
 dist/
 out/
+coverage/
 
 # Bundled large portable MPV binaries (shipped via GitHub Release installers)
 resources/bin/
@@ -10,16 +11,29 @@ resources/bin/
 *.log
 .env
 .env.*
+!.env.example
+.npmrc
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# Temporary QA / debug / verification scripts
+# Code-signing certificates, keys & archives
+*.pfx
+*.p12
+*.pem
+*.key
+*.exe
+*.dll
+*.zip
+*.7z
+
+# Temporary QA / debug / verification files
+qa/test-*.js
+qa/qa-*.js
 verify*.js
+!scripts/verify-mpv.js
 recheck*.js
 e2e-verify.js
-test-*.js
-qa-*.js
 *_verify*
 
 # Synthetic test media & subtitles
@@ -30,6 +44,7 @@ qa-*.js
 *.webm
 *.wmv
 *.flv
+*.m4v
 *.ts
 *.mts
 *.m2ts
@@ -53,11 +68,12 @@ qa-*.js
 *.ssa
 *.vtt
 
-# Captured debug screenshots (keep icon.png tracked!)
+# Captured debug screenshots (keep build/icon.png tracked!)
 r3_*.png
 r9_*.png
 r11_*.png
 r13_*.png
+r14_*.png
 hw_*.png
 vis_*.png
 qa*.png

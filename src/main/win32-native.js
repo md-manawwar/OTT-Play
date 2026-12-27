@@ -30,8 +30,7 @@ function loadApi() {
       CreateWindowExW: user32.func('void* CreateWindowExW(uint32, str16, str16, uint32, int, int, int, int, void*, void*, void*, void*)'),
       DestroyWindow: user32.func('int DestroyWindow(void*)'),
       ShowWindow: user32.func('int ShowWindow(void*, int)'),
-      SetWindowPos: user32.func('int SetWindowPos(void*, void*, int, int, int, int, uint32)'),
-      SetWindowPosZ: user32.func('int SetWindowPos(void*, intptr, int, int, int, int, uint32)'),
+      SetWindowPos: user32.func('int SetWindowPos(void*, intptr, int, int, int, int, uint32)'),
       GetClientRect: user32.func('int GetClientRect(void*, _Out_ OTT_RECT*)'),
       GetWindowRect: user32.func('int GetWindowRect(void*, _Out_ OTT_RECT*)'),
       GetWindowLongW: user32.func('uint32 GetWindowLongW(void*, int)'),
@@ -39,34 +38,76 @@ function loadApi() {
       SetWindowRgn: user32.func('int SetWindowRgn(void*, void*, int)'),
       SetWindowTextW: user32.func('int SetWindowTextW(void*, str16)'),
       InvalidateRect: user32.func('int InvalidateRect(void*, void*, int)'),
+      IsWindow: user32.func('int IsWindow(void*)'),
       CreateRoundRectRgn: gdi32.func('void* CreateRoundRectRgn(int, int, int, int, int, int)'),
       DeleteObject: gdi32.func('int DeleteObject(void*)'),
       GetModuleHandleW: kernel32.func('void* GetModuleHandleW(str16)'),
       GetFileAttributesW: kernel32.func('uint32 GetFileAttributesW(str16)'),
+      GetLastError: kernel32.func('uint32 GetLastError()'),
       DwmSetWindowAttribute: dwmapi
         ? dwmapi.func('int DwmSetWindowAttribute(void*, uint32, uint32*, uint32)')
         : null
     };
     return api;
   } catch (err) {
+    loadFailed = true;
     console.error('[win32-native] Failed to load Win32 APIs via koffi:', err);
     return null;
   }
 }
 
+let loadFailed = false;
+const ownedChildHandles = new Set();
+const registeredTopHandles = new Set();
+
+function hwndToKey(a, hwnd) {
+  if (!hwnd) return '';
+  if (typeof hwnd === 'number' || typeof hwnd === 'bigint') return String(hwnd);
+  if (Buffer.isBuffer(hwnd)) {
+    return hwnd.length >= 8 ? String(hwnd.readBigUInt64LE(0)) : String(hwnd.readUInt32LE(0));
+  }
+  try {
+    return String(a.koffi.address(hwnd));
+  } catch {
+    return '';
+  }
+}
+
+function registerOwnedWindow(hwnd) {
+  const a = loadApi();
+  if (!a || !hwnd) return;
+  const key = hwndToKey(a, hwnd);
+  if (key && key !== '0') registeredTopHandles.add(key);
+}
+
+function isValidTrackedHwnd(hwnd, allowTop = true) {
+  const a = loadApi();
+  if (!a || !hwnd) return false;
+  try {
+    const key = hwndToKey(a, hwnd);
+    if (!key || key === '0') return false;
+    const tracked = ownedChildHandles.has(key) || (allowTop && registeredTopHandles.has(key));
+    if (!tracked) return false;
+    return Boolean(a.IsWindow(Number(key)));
+  } catch {
+    return false;
+  }
+}
+
+function hasNativeLoadFailed() {
+  return isWin && loadFailed;
+}
+
 const WS_CHILD = 0x40000000;
-const WS_VISIBLE = 0x10000000;
 const WS_CLIPSIBLINGS = 0x04000000;
 const WS_CLIPCHILDREN = 0x02000000;
 const SS_BLACKRECT = 0x00000004;
 
 const SWP_NOACTIVATE = 0x0010;
-const SWP_NOZORDER = 0x0004;
 const SWP_NOMOVE = 0x0002;
 const SWP_NOSIZE = 0x0001;
 const SWP_SHOWWINDOW = 0x0040;
 const SWP_HIDEWINDOW = 0x0080;
-const SWP_FRAMECHANGED = 0x0020;
 
 const SW_HIDE = 0;
 const SW_SHOWNA = 8;
@@ -129,6 +170,7 @@ function createVideoChildWindow(parentHwnd, widthPx = 1280, heightPx = 720) {
 
   if (!hwnd) return null;
   const wid = Number(a.koffi.address(hwnd));
+  ownedChildHandles.add(String(a.koffi.address(hwnd)));
   return { hwnd, wid };
 }
 
@@ -136,19 +178,24 @@ function destroyVideoChildWindow(childHwnd) {
   const a = loadApi();
   if (!a || !childHwnd) return;
   try {
-    a.DestroyWindow(childHwnd);
+    const addr = hwndToKey(a, childHwnd);
+    if (!ownedChildHandles.has(addr)) return;
+    ownedChildHandles.delete(addr);
+    if (a.IsWindow(Number(addr))) {
+      a.DestroyWindow(childHwnd);
+    }
   } catch {}
 }
 
 function positionVideoChildWindow(childHwnd, x, y, widthPx, heightPx, visible = true) {
   const a = loadApi();
-  if (!a || !childHwnd) return;
+  if (!a || !isValidTrackedHwnd(childHwnd, false)) return;
 
-  const w = Math.max(1, Math.round(widthPx));
-  const h = Math.max(1, Math.round(heightPx));
+  const w = Math.max(1, Math.round(Number(widthPx) || 1));
+  const h = Math.max(1, Math.round(Number(heightPx) || 1));
   const flags = SWP_NOACTIVATE | (visible ? SWP_SHOWWINDOW : SWP_HIDEWINDOW);
   // HWND_TOP = 0 keeps video child above host window background
-  a.SetWindowPos(childHwnd, 0, Math.round(x), Math.round(y), w, h, flags);
+  a.SetWindowPos(childHwnd, 0, Math.round(Number(x) || 0), Math.round(Number(y) || 0), w, h, flags);
   if (!visible) {
     a.ShowWindow(childHwnd, SW_HIDE);
   } else {
@@ -160,17 +207,20 @@ function stripWindowCaption(hwnd, options = {}) {
   const a = loadApi();
   if (!a || !hwnd) return;
   try {
+    const h = Number(hwndToKey(a, hwnd));
+    if (!h) return;
     if (options.clearTitle) {
-      a.SetWindowTextW(hwnd, '');
+      a.SetWindowTextW(h, '');
     }
-    const cur = a.GetWindowLongW(hwnd, GWL_STYLE);
+    const cur = a.GetWindowLongW(h, GWL_STYLE);
     const mask = options.stripBorder
       ? (WS_CAPTION | WS_BORDER | WS_DLGFRAME | WS_THICKFRAME)
       : (WS_CAPTION | WS_DLGFRAME);
-    const next = cur & ~mask;
+    const next = (cur & ~mask) >>> 0;
     if (next !== cur) {
-      a.SetWindowLongW(hwnd, GWL_STYLE, next);
-      a.SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+      // Omit synchronous SWP_FRAMECHANGED: Electron 45 crashes in win32u.dll
+      // when SWP_FRAMECHANGED fires on a frameless Chromium HWND during startup.
+      a.SetWindowLongW(h, GWL_STYLE, next);
     }
   } catch {}
 }
@@ -189,17 +239,17 @@ function applyRoundRectRegion(hwnd, widthPx, heightPx, radiusPx) {
   const a = loadApi();
   if (!a || !hwnd) return;
   try {
-    const w = Math.max(1, Math.round(widthPx));
-    const h = Math.max(1, Math.round(heightPx));
-    const diam = Math.max(0, Math.round(radiusPx * 2));
-    const rgn = a.CreateRoundRectRgn(0, 0, w + 1, h + 1, diam, diam);
+    const h = typeof hwnd === 'number' || typeof hwnd === 'bigint' ? hwnd : a.koffi.address(hwnd);
+    const w = Math.max(1, Math.round(Number(widthPx) || 1));
+    const hPx = Math.max(1, Math.round(Number(heightPx) || 1));
+    const diam = Math.max(0, Math.round((Number(radiusPx) || 0) * 2));
+    const rgn = a.CreateRoundRectRgn(0, 0, w + 1, hPx + 1, diam, diam);
     if (rgn) {
-      // OS owns rgn after SetWindowRgn succeeds
-      const ok = a.SetWindowRgn(hwnd, rgn, 1);
+      const ok = a.SetWindowRgn(h, rgn, 1);
       if (!ok) {
         a.DeleteObject(rgn);
       }
-      a.InvalidateRect(hwnd, null, 0);
+      a.InvalidateRect(h, null, 0);
     }
   } catch {}
 }
@@ -208,7 +258,8 @@ function clearWindowRegion(hwnd) {
   const a = loadApi();
   if (!a || !hwnd) return;
   try {
-    a.SetWindowRgn(hwnd, null, 1);
+    const h = typeof hwnd === 'number' || typeof hwnd === 'bigint' ? hwnd : a.koffi.address(hwnd);
+    a.SetWindowRgn(h, null, 1);
   } catch {}
 }
 
@@ -220,11 +271,11 @@ function setWindowTopmost(hwnd, topmost = true, insertAfterHwnd = null) {
     if (topmost) {
       if (insertAfterHwnd) {
         // Place hostWin topmost first, then uiWin immediately above or HWND_TOPMOST
-        a.SetWindowPosZ(insertAfterHwnd, -1, 0, 0, 0, 0, flags);
+        a.SetWindowPos(insertAfterHwnd, -1, 0, 0, 0, 0, flags);
       }
-      return Boolean(a.SetWindowPosZ(hwnd, -1, 0, 0, 0, 0, flags));
+      return Boolean(a.SetWindowPos(hwnd, -1, 0, 0, 0, 0, flags));
     }
-    return Boolean(a.SetWindowPosZ(hwnd, -2, 0, 0, 0, 0, flags));
+    return Boolean(a.SetWindowPos(hwnd, -2, 0, 0, 0, 0, flags));
   } catch (err) {
     console.error('[win32-native] setWindowTopmost error:', err);
     return false;
@@ -235,20 +286,31 @@ const FILE_ATTRIBUTE_HIDDEN = 0x2;
 const FILE_ATTRIBUTE_SYSTEM = 0x4;
 const INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF;
 
+function toLongPath(filePath) {
+  if (!isWin || typeof filePath !== 'string' || filePath.length < 240) return filePath;
+  if (filePath.startsWith('\\\\?\\')) return filePath;
+  if (filePath.startsWith('\\\\')) return `\\\\?\\UNC\\${filePath.slice(2)}`;
+  return `\\\\?\\${filePath}`;
+}
+
 function isHiddenOrSystem(filePath) {
+  if (!isWin) return false;
   const a = loadApi();
-  if (!a || !a.GetFileAttributesW || !filePath) return false;
+  // Fail CLOSED when native Win32 API fails to load on Windows (M28)
+  if (!a || !a.GetFileAttributesW || !filePath) return true;
   try {
-    const attrs = a.GetFileAttributesW(filePath);
+    const attrs = a.GetFileAttributesW(toLongPath(filePath));
     if (attrs === INVALID_FILE_ATTRIBUTES) return true;
     return Boolean(attrs & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM));
   } catch {
-    return false;
+    return true;
   }
 }
 
 module.exports = {
   isWin,
+  hasNativeLoadFailed,
+  registerOwnedWindow,
   getClientSizePx,
   getWindowSizePx,
   createVideoChildWindow,

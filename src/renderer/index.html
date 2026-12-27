@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; img-src 'self' file: data:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' ott-media: data:; media-src 'self' ott-media:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'" />
   <title>OTT Play</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -32,10 +32,10 @@
             <circle cx="11" cy="11" r="7" />
             <path d="M20 20l-3.5-3.5" stroke-linecap="round" />
           </svg>
-          <input id="library-search" type="text" placeholder="Search folders or shows..." autocomplete="off" />
+          <input id="library-search" type="text" placeholder="Search folders or shows..." autocomplete="off" aria-label="Search library or videos" />
         </div>
 
-        <button id="btn-refresh-lib" class="btn btn-ghost" title="Refresh Library">
+        <button id="btn-refresh-lib" class="btn btn-ghost" type="button" title="Refresh Library" aria-label="Refresh Library">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M21 12a9 9 0 1 1-2.64-6.36" stroke-linecap="round" />
             <polyline points="21 3 21 9 15 9" stroke-linecap="round" stroke-linejoin="round" />
@@ -248,14 +248,14 @@
     </div>
 
     <!-- Rename Modal -->
-    <div id="rename-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="rename-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rename-modal-title">
       <div class="modal-card modal-sm">
         <div class="modal-header">
-          <h3>Rename Video</h3>
-          <button id="btn-close-rename" class="popup-close" type="button">&times;</button>
+          <h3 id="rename-modal-title">Rename Video</h3>
+          <button id="btn-close-rename" class="popup-close" type="button" aria-label="Close rename dialog">&times;</button>
         </div>
         <div class="rename-input-group">
-          <input id="rename-input" type="text" autocomplete="off" spellcheck="false" />
+          <input id="rename-input" type="text" autocomplete="off" spellcheck="false" aria-label="New file name without extension" />
           <span id="rename-ext-badge" class="rename-ext-badge">.mp4</span>
         </div>
         <div id="rename-error" class="modal-error hidden"></div>
@@ -271,11 +271,11 @@
     </div>
 
     <!-- Recycle Bin Confirmation Modal -->
-    <div id="trash-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="trash-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="trash-modal-title">
       <div class="modal-card modal-sm">
         <div class="modal-header">
-          <h3>Move to Recycle Bin?</h3>
-          <button id="btn-close-trash" class="popup-close" type="button">&times;</button>
+          <h3 id="trash-modal-title">Move to Recycle Bin?</h3>
+          <button id="btn-close-trash" class="popup-close" type="button" aria-label="Close delete confirmation">&times;</button>
         </div>
         <p id="trash-summary" class="modal-desc"></p>
         <ul id="trash-preview-list" class="trash-preview-list"></ul>
@@ -288,11 +288,11 @@
     </div>
 
     <!-- Remove Folder from Library Confirmation Modal -->
-    <div id="remove-folder-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="remove-folder-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="remove-folder-modal-title">
       <div class="modal-card modal-sm">
         <div class="modal-header">
-          <h3>Remove Folder from Library?</h3>
-          <button id="btn-close-remove-folder" class="popup-close" type="button">&times;</button>
+          <h3 id="remove-folder-modal-title">Remove Folder from Library?</h3>
+          <button id="btn-close-remove-folder" class="popup-close" type="button" aria-label="Close remove folder confirmation">&times;</button>
         </div>
         <div class="rf-meta-box">
           <div id="rf-name" class="rf-name"></div>
@@ -318,6 +318,26 @@
         <div id="hidden-folders-list" class="scan-roots-list"></div>
         <div class="modal-actions">
           <button id="btn-hidden-modal-done" class="btn btn-primary" type="button">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- First-Run PC Scan Consent Modal (H6) -->
+    <div id="scan-consent-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="scan-consent-title">
+      <div class="modal-card modal-sm">
+        <div class="modal-header">
+          <h3 id="scan-consent-title">Scan This PC for Videos?</h3>
+          <button id="btn-close-scan-consent" class="popup-close" type="button" aria-label="Close">&times;</button>
+        </div>
+        <p class="modal-desc">OTT Play can scan your local user folders (Desktop, Downloads, Videos, Documents) and fixed local drives to populate <strong>All Videos</strong>. All indexed paths stay strictly local on your device and are never uploaded.</p>
+        <label class="checkbox-label">
+          <input id="consent-include-appdata" type="checkbox" />
+          <span>Also include non-hidden AppData (Local &amp; Roaming)</span>
+        </label>
+        <p class="modal-note">Hidden/system files and network drives are skipped automatically. You can change this anytime in Settings.</p>
+        <div class="modal-actions">
+          <button id="btn-scan-consent-skip" class="btn btn-ghost" type="button">Not Now</button>
+          <button id="btn-scan-consent-allow" class="btn btn-primary" type="button">Allow Local Scan</button>
         </div>
       </div>
     </div>
@@ -396,7 +416,7 @@
     <div id="brightness-hud" class="side-osd brightness-hud hidden">
       <div class="side-osd-pct" id="brightness-hud-pct">100%</div>
       <div class="side-osd-track">
-        <div class="side-osd-fill" id="brightness-hud-fill" style="height: 100%"></div>
+        <div class="side-osd-fill fill-full" id="brightness-hud-fill"></div>
       </div>
       <div class="side-osd-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -410,7 +430,7 @@
     <div id="volume-hud" class="side-osd volume-hud hidden">
       <div class="side-osd-pct" id="volume-hud-pct">100%</div>
       <div class="side-osd-track">
-        <div class="side-osd-fill" id="volume-hud-fill" style="height: 100%"></div>
+        <div class="side-osd-fill fill-full" id="volume-hud-fill"></div>
       </div>
       <div class="side-osd-icon" id="volume-hud-icon">
         <svg viewBox="0 0 24 24" fill="currentColor">
@@ -424,11 +444,11 @@
       <!-- Seek Bar -->
       <div class="seek-row">
         <span id="time-current" class="time-label">0:00</span>
-        <div id="seek-bar" class="seek-bar">
+        <div id="seek-bar" class="seek-bar" role="slider" tabindex="0" aria-label="Seek timeline" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0:00">
           <div class="seek-track">
             <div id="ab-loop-marker" class="ab-loop-marker hidden"></div>
-            <div id="seek-fill" class="seek-fill" style="width: 0%"></div>
-            <div id="seek-thumb" class="seek-thumb" style="left: 0%"></div>
+            <div id="seek-fill" class="seek-fill fill-zero"></div>
+            <div id="seek-thumb" class="seek-thumb thumb-zero"></div>
           </div>
           <div id="seek-preview" class="seek-preview hidden">
             <img id="seek-preview-img" class="hidden" alt="" />
@@ -441,7 +461,7 @@
       <!-- Main Bottom Bar (all controls neatly aligned, no floating detached pills) -->
       <div class="controls-bar">
         <div class="controls-left">
-          <button id="btn-play-pause" class="ctrl-btn" title="Play/Pause (Space)">
+          <button id="btn-play-pause" class="ctrl-btn" type="button" title="Play/Pause (Space)" aria-label="Play or pause">
             <svg id="icon-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>
             <svg id="icon-pause" class="hidden" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" /></svg>
           </button>
@@ -680,7 +700,7 @@
       <div class="sleep-section">
         <div class="sleep-section-label">Custom (1–480 min)</div>
         <div class="sleep-custom-row">
-          <input id="sleep-custom-input" class="sleep-custom-input" type="number" min="1" max="480" placeholder="Minutes" />
+          <input id="sleep-custom-input" class="sleep-custom-input" type="number" min="1" max="480" placeholder="Minutes" aria-label="Custom sleep timer minutes" />
           <button id="btn-sleep-custom-start" class="btn btn-primary sleep-start-btn" type="button">Start</button>
         </div>
       </div>
@@ -838,6 +858,12 @@
             <span>Audio Boost / Dialogue Normalizer (5.1 clarity)</span>
           </label>
         </div>
+        <div class="settings-row">
+          <label class="checkbox-label">
+            <input id="set-include-appdata" type="checkbox" />
+            <span>Include AppData (Local &amp; Roaming) in PC scans</span>
+          </label>
+        </div>
       </div>
       <div class="settings-footer-note">
         <p class="modal-note">Track precedence: per-video saved track &rarr; global default &rarr; file default.</p>
@@ -864,7 +890,7 @@
           <div id="update-notes" class="update-notes hidden"></div>
           <div id="update-progress-wrap" class="update-progress-wrap hidden">
             <div class="update-progress-track">
-              <div id="update-progress-fill" class="update-progress-fill" style="width: 0%"></div>
+              <div id="update-progress-fill" class="update-progress-fill fill-zero"></div>
             </div>
             <span id="update-progress-pct" class="update-progress-pct">0%</span>
           </div>

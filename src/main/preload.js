@@ -11,14 +11,15 @@ contextBridge.exposeInMainWorld('ottPlay', {
   notifyRendererReady: () => ipcRenderer.send('app:renderer-ready'),
   openProfile: () => ipcRenderer.invoke('app:open-profile'),
   getAppVersion: () => ipcRenderer.invoke('app:get-version'),
-  getLogPath: () => ipcRenderer.invoke('app:get-log-path'),
+  getLogStatus: () => ipcRenderer.invoke('app:get-log-status'),
   forceQuit: () => ipcRenderer.invoke('window:force-quit'),
 
-  // Updates (GitHub Releases)
+  // Updates (GitHub Releases — main process owns URL, checksum & downloaded path!)
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),
-  downloadUpdate: (downloadUrl, assetName) => ipcRenderer.invoke('updater:download', { downloadUrl, assetName }),
-  runInstaller: (filePath) => ipcRenderer.invoke('updater:run-installer', filePath),
-  openReleaseUrl: (url) => ipcRenderer.invoke('updater:open-release', url),
+  downloadUpdate: () => ipcRenderer.invoke('updater:download'),
+  cancelUpdateDownload: () => ipcRenderer.invoke('updater:cancel-download'),
+  runInstaller: () => ipcRenderer.invoke('updater:run-installer'),
+  openReleaseUrl: () => ipcRenderer.invoke('updater:open-release'),
   openAllReleases: () => ipcRenderer.invoke('updater:open-all-releases'),
   onUpdateProgress: (cb) => onEvent('updater:progress', cb),
 
@@ -39,9 +40,10 @@ contextBridge.exposeInMainWorld('ottPlay', {
   checkSiblingSub: (videoPath) => ipcRenderer.invoke('library:check-sibling-sub', videoPath),
   renameVideo: (payload) => ipcRenderer.invoke('library:rename-video', payload),
   trashVideos: (filePaths) => ipcRenderer.invoke('library:trash-videos', filePaths),
+  hashDuplicateCandidates: (filePaths) => ipcRenderer.invoke('library:hash-candidates', filePaths),
 
   // PC Video Scanner
-  getPcScanRoots: () => ipcRenderer.invoke('pcscan:get-roots'),
+  getPcScanRoots: (includeAppData) => ipcRenderer.invoke('pcscan:get-roots', Boolean(includeAppData)),
   getPcScanCache: () => ipcRenderer.invoke('pcscan:get-cache'),
   startPcScan: (opts) => ipcRenderer.invoke('pcscan:start', opts),
   startAutoPcScan: () => ipcRenderer.invoke('pcscan:start-auto'),

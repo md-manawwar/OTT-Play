@@ -5,14 +5,14 @@ const { spawn } = require('child_process');
 const { app } = require('electron');
 const store = require('./store');
 const win32 = require('./win32-native');
+const appConfig = require('./app-config');
+const security = require('./security');
 
-const VIDEO_EXTENSIONS = new Set([
-  '.mp4', '.mkv', '.avi', '.webm', '.mov',
-  '.m4v', '.ts', '.flv', '.wmv', '.mpg',
-  '.mpeg', '.3gp', '.3g2', '.ogv', '.ogm',
-  '.vob', '.mts', '.m2ts', '.asf', '.f4v',
-  '.divx', '.rmvb', '.rm', '.mxf', '.wtv', '.dv'
-]);
+const VIDEO_EXTENSIONS = security.VIDEO_EXT_SET;
+const MAX_THUMB_QUEUE = 400;
+const MAX_OUTPUT_BYTES = 64 * 1024;
+const MAX_THUMB_CACHE_FILES = 3000;
+const MAX_PREVIEW_CACHE_FILES = 1200;
 
 const naturalCollator = new Intl.Collator(undefined, {
   numeric: true,
@@ -50,7 +50,8 @@ function parseEpisodeInfo(filePath, rootFolder) {
     season = parseInt(seMatch[1], 10);
     episode = parseInt(seMatch[2], 10);
   } else {
-    const epMatch = baseName.match(/\b(?:EP|E|Episode)[\s._-]*(\d{1,3})\b/i);
+    // Avoid false positives like "Wall E 2" by requiring EP/Episode prefix or attached E## (no space) (L11)
+    const epMatch = baseName.match(/\b(?:EP|Episode)[\s._-]*(\d{1,3})\b/i) || baseName.match(/\bE(\d{2,3})\b/i);
     if (epMatch) {
       episode = parseInt(epMatch[1], 10);
     }
@@ -82,8 +83,79 @@ function parseEpisodeInfo(filePath, rootFolder) {
   };
 }
 
-function collectVideosRecursive(dir, rootDir, depth = 0, maxDepth = 3, out = []) {
-  if (depth > maxDepth) return out;
+async function collectVideosAsync(dir, rootDir, maxDepth = 5, maxFiles = appConfig.MAX_LIBRARY_FILES || 15000) {
+  const out = [];
+  const queueDirs = [{ dir, depth: 0 }];
+  let qIdx = 0;
+  let seen = 0;
+  const userDataDir = app.getPath('userData');
+  let truncated = false;
+
+  while (qIdx < queueDirs.length) {
+    const { dir: curDir, depth } = queueDirs[qIdx++];
+    if (depth > maxDepth) continue;
+    let entries;
+    try {
+      entries = await fs.promises.readdir(curDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+
+    for (const entry of entries) {
+      if (out.length >= maxFiles) {
+        truncated = true;
+        break;
+      }
+      if (++seen % 128 === 0) {
+        await new Promise((r) => setImmediate(r));
+      }
+      const fullPath = path.join(curDir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name.startsWith('.') || entry.name === '$RECYCLE.BIN' || entry.name === 'System Volume Information') {
+          continue;
+        }
+        if (win32.isHiddenOrSystem(fullPath)) continue;
+        if (depth + 1 <= maxDepth) {
+          queueDirs.push({ dir: fullPath, depth: depth + 1 });
+        }
+      } else if (entry.isFile()) {
+        if (entry.name.startsWith('.') || win32.isHiddenOrSystem(fullPath)) continue;
+        const ext = path.extname(entry.name).toLowerCase();
+        if (!VIDEO_EXTENSIONS.has(ext)) continue;
+        try {
+          const stat = await fs.promises.stat(fullPath);
+          const cacheKey = makeCacheKey(fullPath, stat);
+          const info = parseEpisodeInfo(fullPath, rootDir);
+          const cachedMeta = store.getMediaMeta(cacheKey);
+          const candidateThumb = cachedMeta && cachedMeta.thumbPath;
+          let thumbPath = null;
+          if (candidateThumb && security.isAllowedThumbPath(candidateThumb, userDataDir)) {
+            try {
+              await fs.promises.access(candidateThumb, fs.constants.R_OK);
+              thumbPath = candidateThumb;
+            } catch {}
+          }
+          out.push({
+            path: fullPath,
+            size: stat.size,
+            mtimeMs: stat.mtimeMs,
+            cacheKey,
+            duration: cachedMeta ? cachedMeta.duration || 0 : 0,
+            thumbPath,
+            ...info
+          });
+        } catch {
+          // Ignore unreadable file
+        }
+      }
+    }
+    if (truncated) break;
+  }
+  return { videos: out, truncated };
+}
+
+function collectVideosRecursive(dir, rootDir, depth = 0, maxDepth = 3, out = [], maxFiles = appConfig.MAX_LIBRARY_FILES || 15000) {
+  if (depth > maxDepth || out.length >= maxFiles) return out;
   let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -92,16 +164,16 @@ function collectVideosRecursive(dir, rootDir, depth = 0, maxDepth = 3, out = [])
   }
 
   for (const entry of entries) {
+    if (out.length >= maxFiles) break;
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      // Skip hidden or system folders
       if (entry.name.startsWith('.') || entry.name === '$RECYCLE.BIN' || entry.name === 'System Volume Information') {
         continue;
       }
       if (win32.isHiddenOrSystem(fullPath)) {
         continue;
       }
-      collectVideosRecursive(fullPath, rootDir, depth + 1, maxDepth, out);
+      collectVideosRecursive(fullPath, rootDir, depth + 1, maxDepth, out, maxFiles);
     } else if (entry.isFile()) {
       if (entry.name.startsWith('.') || win32.isHiddenOrSystem(fullPath)) continue;
       const ext = path.extname(entry.name).toLowerCase();
@@ -111,8 +183,9 @@ function collectVideosRecursive(dir, rootDir, depth = 0, maxDepth = 3, out = [])
           const cacheKey = makeCacheKey(fullPath, stat);
           const info = parseEpisodeInfo(fullPath, rootDir);
           const cachedMeta = store.getMediaMeta(cacheKey);
-          const thumbPath = cachedMeta && cachedMeta.thumbPath && fs.existsSync(cachedMeta.thumbPath)
-            ? cachedMeta.thumbPath
+          const candidateThumb = cachedMeta && cachedMeta.thumbPath;
+          const thumbPath = candidateThumb && security.isAllowedThumbPath(candidateThumb, app.getPath('userData')) && fs.existsSync(candidateThumb)
+            ? candidateThumb
             : null;
           out.push({
             path: fullPath,
@@ -130,6 +203,35 @@ function collectVideosRecursive(dir, rootDir, depth = 0, maxDepth = 3, out = [])
     }
   }
   return out;
+}
+
+async function scanFolderAsync(folderRecord) {
+  if (!folderRecord || !folderRecord.path) {
+    return { ...folderRecord, exists: false, videos: [], count: 0, thumbPath: null };
+  }
+  try {
+    await fs.promises.access(folderRecord.path, fs.constants.R_OK);
+  } catch {
+    return { ...folderRecord, exists: false, videos: [], count: 0, thumbPath: null };
+  }
+
+  const { videos, truncated } = await collectVideosAsync(folderRecord.path, folderRecord.path);
+  videos.sort((a, b) => {
+    const relA = path.relative(folderRecord.path, a.path);
+    const relB = path.relative(folderRecord.path, b.path);
+    return naturalCollator.compare(relA, relB);
+  });
+
+  const firstThumb = videos.length > 0 ? (videos.find((v) => v.thumbPath)?.thumbPath || null) : null;
+  return {
+    ...folderRecord,
+    exists: true,
+    videos,
+    count: videos.length,
+    truncated,
+    isSeries: videos.some((v) => v.episode !== null || v.season !== null),
+    thumbPath: firstThumb
+  };
 }
 
 function scanFolder(folderRecord) {
@@ -176,9 +278,10 @@ function setOnThumbReady(cb) {
 }
 
 function enqueueExtraction(video, highPriority = false) {
-  if (!video || !video.path || !video.cacheKey) return;
-  if (video.thumbPath && video.duration > 0 && fs.existsSync(video.thumbPath)) return;
+  if (!video || !video.path || !security.isValidCacheKey(video.cacheKey)) return;
+  if (video.thumbPath && video.duration > 0 && security.isAllowedThumbPath(video.thumbPath, app.getPath('userData')) && fs.existsSync(video.thumbPath)) return;
   if (queuedKeys.has(video.cacheKey)) return;
+  if (queue.length >= MAX_THUMB_QUEUE) return;
 
   queuedKeys.add(video.cacheKey);
   if (highPriority) {
@@ -187,6 +290,45 @@ function enqueueExtraction(video, highPriority = false) {
     queue.push(video);
   }
   drainQueue();
+}
+
+function cancelQueuedThumbsForPaths(pathsSet) {
+  if (!pathsSet || pathsSet.size === 0) return;
+  for (let i = queue.length - 1; i >= 0; i--) {
+    const item = queue[i];
+    if (item && pathsSet.has(String(item.path || '').toLowerCase())) {
+      queuedKeys.delete(item.cacheKey);
+      queue.splice(i, 1);
+    }
+  }
+}
+
+function clearThumbQueue() {
+  queue.length = 0;
+  queuedKeys.clear();
+}
+
+function pruneCacheDir(dirPath, maxFiles) {
+  try {
+    if (!fs.existsSync(dirPath)) return;
+    const files = fs.readdirSync(dirPath)
+      .filter((name) => name.endsWith('.jpg'))
+      .map((name) => {
+        const fp = path.join(dirPath, name);
+        try {
+          return { fp, mtimeMs: fs.statSync(fp).mtimeMs };
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean);
+    if (files.length <= maxFiles) return;
+    files.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    const removeCount = files.length - maxFiles;
+    for (let i = 0; i < removeCount; i++) {
+      try { fs.unlinkSync(files[i].fp); } catch {}
+    }
+  } catch {}
 }
 
 function parseDurationFromMpvOutput(text) {
@@ -214,8 +356,15 @@ function runMpvExtract(videoPath, outDir, startArg) {
       return;
     }
 
+    const check = security.isAllowedLocalMediaPath(videoPath, VIDEO_EXTENSIONS);
+    if (!check.ok) {
+      resolve({ ok: false, duration: 0 });
+      return;
+    }
+
     const args = [
       '--no-config',
+      '--load-scripts=no',
       '--no-audio',
       '--no-sub',
       '--frames=1',
@@ -227,7 +376,8 @@ function runMpvExtract(videoPath, outDir, startArg) {
       '--vf=scale=480:-2',
       '--term-playing-msg=OTT_DUR=${=duration}',
       '--ytdl=no',
-      videoPath
+      '--',
+      check.resolved
     ];
 
     const proc = spawn(mpvBin, args, {
@@ -251,8 +401,12 @@ function runMpvExtract(videoPath, outDir, startArg) {
       finish();
     }, 15000);
 
-    proc.stdout.on('data', (d) => { stdout += d.toString(); });
-    proc.stderr.on('data', (d) => { stderr += d.toString(); });
+    proc.stdout.on('data', (d) => {
+      stdout = (stdout + d.toString()).slice(-MAX_OUTPUT_BYTES);
+    });
+    proc.stderr.on('data', (d) => {
+      stderr = (stderr + d.toString()).slice(-MAX_OUTPUT_BYTES);
+    });
 
     proc.on('close', finish);
     proc.on('error', finish);
@@ -260,9 +414,17 @@ function runMpvExtract(videoPath, outDir, startArg) {
 }
 
 async function processItem(video) {
+  // Strict SHA-1 hex validation prevents path traversal & arbitrary rmSync! (C4)
+  if (!video || !security.isValidCacheKey(video.cacheKey)) {
+    return;
+  }
   const thumbsDir = getThumbsDir();
-  const finalThumb = path.join(thumbsDir, `${video.cacheKey}.jpg`);
-  const tempDir = path.join(thumbsDir, `tmp_${video.cacheKey}`);
+  const finalThumb = path.resolve(thumbsDir, `${video.cacheKey}.jpg`);
+  const tempDir = path.resolve(thumbsDir, `tmp_${video.cacheKey}`);
+  if (!security.isPathInsideDir(finalThumb, thumbsDir, false) || !security.isPathInsideDir(tempDir, thumbsDir, false)) {
+    queuedKeys.delete(video.cacheKey);
+    return;
+  }
 
   try {
     fs.mkdirSync(tempDir, { recursive: true });
@@ -272,7 +434,7 @@ async function processItem(video) {
     }
 
     let thumbPath = fs.existsSync(finalThumb) ? finalThumb : null;
-    if (res.ok && res.frameFile && fs.existsSync(res.frameFile)) {
+    if (res.ok && res.frameFile && security.isPathInsideDir(res.frameFile, tempDir, false) && fs.existsSync(res.frameFile)) {
       fs.renameSync(res.frameFile, finalThumb);
       thumbPath = finalThumb;
     }
@@ -295,7 +457,11 @@ async function processItem(video) {
   } catch {
     // Ignore extraction failure
   } finally {
-    try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {}
+    try {
+      if (security.isPathInsideDir(tempDir, thumbsDir, false)) {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    } catch {}
     queuedKeys.delete(video.cacheKey);
   }
 }
@@ -420,9 +586,11 @@ async function ensurePreviewWorker(videoPath, fileKey) {
   const mpvBin = getMpvBinaryPath();
   if (!fs.existsSync(mpvBin)) return null;
 
-  const pipePath = `\\\\.\\pipe\\ottplay-prev-${process.pid}-${Date.now()}`;
+  // Cryptographically random preview IPC pipe name (H5)
+  const pipePath = `\\\\.\\pipe\\ottplay-prev-${crypto.randomBytes(16).toString('hex')}`;
   const proc = spawn(mpvBin, [
     '--no-config',
+    '--load-scripts=no',
     '--idle=yes',
     '--pause=yes',
     '--no-audio',
@@ -482,6 +650,10 @@ async function ensurePreviewWorker(videoPath, fileKey) {
         w.socket = sock;
         sock.on('data', (chunk) => {
           w.buf += chunk.toString('utf8');
+          if (w.buf.length > MAX_OUTPUT_BYTES) {
+            const lastNl = w.buf.lastIndexOf('\n');
+            w.buf = lastNl >= 0 ? w.buf.slice(lastNl + 1) : '';
+          }
           let idx;
           while ((idx = w.buf.indexOf('\n')) >= 0) {
             const line = w.buf.slice(0, idx).trim();
@@ -590,11 +762,15 @@ function scheduleNextPrewarm() {
   }, 240);
 }
 
-function prewarmPreviews(videoPath, duration) {
-  if (!videoPath || !duration || duration < 10 || !fs.existsSync(videoPath)) return;
+async function prewarmPreviews(videoPath, duration) {
+  if (!videoPath || !duration || duration < 10) return;
+  const check = security.isAllowedLocalMediaPath(videoPath, VIDEO_EXTENSIONS);
+  if (!check.ok) return;
+  const safePath = check.resolved;
   let stat;
-  try { stat = fs.statSync(videoPath); } catch { return; }
-  const fileKey = makeCacheKey(videoPath, stat).slice(0, 16);
+  try { stat = await fs.promises.stat(safePath); } catch { return; }
+  // Full 160-bit SHA-1 key prevents collisions (L13)
+  const fileKey = makeCacheKey(safePath, stat);
   const bucketSize = getBucketSize(duration);
   const previewsDir = getPreviewsDir();
 
@@ -605,49 +781,51 @@ function prewarmPreviews(videoPath, duration) {
     const sec = (duration * i) / (steps + 1);
     const bucket = Math.floor(sec / bucketSize) * bucketSize;
     const outFile = path.join(previewsDir, `${fileKey}_${bucket}.jpg`);
-    if (!fs.existsSync(outFile)) {
-      queue.push({ videoPath, fileKey, bucket, outFile });
+    try {
+      await fs.promises.access(outFile, fs.constants.R_OK);
+    } catch {
+      queue.push({ videoPath: safePath, fileKey, bucket, outFile });
     }
   }
   prewarmQueue = queue;
   scheduleNextPrewarm();
 }
 
-function requestPreviewFrame(videoPath, seconds, duration = 0) {
+async function requestPreviewFrame(videoPath, seconds, duration = 0) {
+  const check = security.isAllowedLocalMediaPath(videoPath, VIDEO_EXTENSIONS);
+  if (!check.ok) return { ok: false };
+  const safePath = check.resolved;
+  let stat;
+  try { stat = await fs.promises.stat(safePath); } catch { return { ok: false }; }
+
+  const sec = Math.max(0, Number(seconds) || 0);
+  const bucketSize = getBucketSize(duration);
+  const bucket = Math.floor(sec / bucketSize) * bucketSize;
+  const fileKey = makeCacheKey(safePath, stat);
+  const memKey = `${fileKey}_${bucket}`;
+  const cachedMem = previewMemCache.get(memKey);
+  if (cachedMem) {
+    try {
+      await fs.promises.access(cachedMem, fs.constants.R_OK);
+      return { ok: true, previewPath: cachedMem, bucket, cached: true };
+    } catch {
+      previewMemCache.delete(memKey);
+    }
+  }
+
+  const outFile = path.join(getPreviewsDir(), `${fileKey}_${bucket}.jpg`);
+  try {
+    await fs.promises.access(outFile, fs.constants.R_OK);
+    lruSet(memKey, outFile);
+    return { ok: true, previewPath: outFile, bucket, cached: true };
+  } catch {}
+
   return new Promise((resolve) => {
-    if (!videoPath || !fs.existsSync(videoPath)) {
-      resolve({ ok: false });
-      return;
-    }
-    let stat;
-    try { stat = fs.statSync(videoPath); } catch {
-      resolve({ ok: false });
-      return;
-    }
-
-    const sec = Math.max(0, Number(seconds) || 0);
-    const bucketSize = getBucketSize(duration);
-    const bucket = Math.floor(sec / bucketSize) * bucketSize;
-    const fileKey = makeCacheKey(videoPath, stat).slice(0, 16);
-    const memKey = `${fileKey}_${bucket}`;
-    const cachedMem = previewMemCache.get(memKey);
-    if (cachedMem && fs.existsSync(cachedMem)) {
-      resolve({ ok: true, previewPath: cachedMem, bucket, cached: true });
-      return;
-    }
-
-    const outFile = path.join(getPreviewsDir(), `${fileKey}_${bucket}.jpg`);
-    if (fs.existsSync(outFile)) {
-      lruSet(memKey, outFile);
-      resolve({ ok: true, previewPath: outFile, bucket, cached: true });
-      return;
-    }
-
     // Latest-wins: cancel/resolve stale pending hover request immediately
     if (latestHoverReq) {
       latestHoverReq.resolve({ ok: false, stale: true });
     }
-    latestHoverReq = { videoPath, fileKey, bucket, outFile, resolve };
+    latestHoverReq = { videoPath: safePath, fileKey, bucket, outFile, resolve };
     drainPreviewQueue();
   });
 }
@@ -656,8 +834,16 @@ module.exports = {
   VIDEO_EXTENSIONS,
   getMpvBinaryPath,
   scanFolder,
+  scanFolderAsync,
   queueFolderThumbnails,
   enqueueExtraction,
+  cancelQueuedThumbsForPaths,
+  clearThumbQueue,
+  pruneCacheDir,
+  getThumbsDir,
+  getPreviewsDir,
+  MAX_THUMB_CACHE_FILES,
+  MAX_PREVIEW_CACHE_FILES,
   setOnThumbReady,
   requestPreviewFrame,
   prewarmPreviews,

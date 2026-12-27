@@ -1,8 +1,27 @@
-const { spawn, execSync } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const net = require('net');
+const crypto = require('crypto');
 const EventEmitter = require('events');
 const fs = require('fs');
+const path = require('path');
 const { getMpvBinaryPath } = require('./media-scanner');
+const security = require('./security');
+
+const MAX_STDERR_BYTES = 64 * 1024;
+const MAX_IPC_BUFFER_BYTES = 64 * 1024;
+const ALLOWED_COMMANDS = new Set([
+  'observe_property',
+  'get_property',
+  'set_property',
+  'loadfile',
+  'stop',
+  'cycle',
+  'seek',
+  'sub-add',
+  'screenshot-to-file',
+  'frame-step',
+  'quit'
+]);
 
 const RENDER_PROFILES = [
   // Verified working on Windows 11 hybrid Intel + NVIDIA with auto-copy hwdec and clean swdec fallback
@@ -29,6 +48,8 @@ class MpvController extends EventEmitter {
     this.pendingLoadOptions = null;
     this.profileIndex = 0;
     this.stderrTail = '';
+    this.spawnPromise = null;
+    this.allowedScreenshotsDir = null;
     this.onLog = null;
 
     this.state = {
@@ -62,19 +83,25 @@ class MpvController extends EventEmitter {
   async init(wid) {
     this.wid = wid;
     this.disposed = false;
-    await this._spawnWithFallback();
+    this.profileIndex = 0;
+    if (this.spawnPromise) return this.spawnPromise;
+    this.spawnPromise = this._spawnWithFallback().finally(() => {
+      this.spawnPromise = null;
+    });
+    return this.spawnPromise;
   }
 
   async _spawnWithFallback() {
     let lastErr = null;
     for (let i = this.profileIndex; i < RENDER_PROFILES.length; i++) {
+      if (this.disposed) throw new Error('MPV disposed during spawn');
       this.profileIndex = i;
       try {
         await this._spawnMpv(RENDER_PROFILES[i]);
         return;
       } catch (err) {
         lastErr = err;
-        console.error(`[mpv] Profile "${RENDER_PROFILES[i].name}" failed:`, err.message);
+        this._log('warn', `Profile "${RENDER_PROFILES[i].name}" failed`, err && err.message);
         this._cleanupCurrentProcess();
       }
     }
@@ -87,10 +114,13 @@ class MpvController extends EventEmitter {
       throw new Error(`MPV binary not found at: ${mpvPath}`);
     }
 
-    this.pipePath = `\\\\.\\pipe\\ottplay-mpv-${process.pid}-${Date.now()}`;
+    // Cryptographically random IPC pipe name (H5)
+    this.pipePath = `\\\\.\\pipe\\ottplay-mpv-${crypto.randomBytes(16).toString('hex')}`;
     this.stderrTail = '';
 
     const args = [
+      '--no-config',
+      '--load-scripts=no',
       '--idle=yes',
       `--wid=${this.wid}`,
       '--force-window=yes',
@@ -135,7 +165,7 @@ class MpvController extends EventEmitter {
     this.proc = proc;
 
     proc.stderr.on('data', (d) => {
-      this.stderrTail = (this.stderrTail + d.toString('utf8')).slice(-2048);
+      this.stderrTail = (this.stderrTail + d.toString('utf8')).slice(-MAX_STDERR_BYTES);
     });
 
     proc.on('exit', (code) => {
@@ -221,6 +251,11 @@ class MpvController extends EventEmitter {
 
   _onData(chunk) {
     this.buffer += chunk.toString('utf8');
+    if (this.buffer.length > MAX_IPC_BUFFER_BYTES) {
+      const lastNl = this.buffer.lastIndexOf('\n');
+      this.buffer = lastNl >= 0 ? this.buffer.slice(lastNl + 1) : '';
+      this._log('warn', 'Dropped oversized MPV IPC buffer');
+    }
     let nlIdx;
     while ((nlIdx = this.buffer.indexOf('\n')) !== -1) {
       const line = this.buffer.slice(0, nlIdx).trim();
@@ -228,6 +263,7 @@ class MpvController extends EventEmitter {
       if (!line) continue;
       try {
         const msg = JSON.parse(line);
+        if (!msg || typeof msg !== 'object') continue;
         this._handleMessage(msg);
       } catch {
         // Ignore malformed JSON line
@@ -369,7 +405,7 @@ class MpvController extends EventEmitter {
           this.emit('tracks', tracks);
         }
 
-        // Strict precedence: per-video saved track -> global default -> file default
+        // Word-boundary language matching so e.g. "Chihiro" never matches "hi" (L15)
         const matchLang = (track, pref) => {
           if (!pref || pref === 'file' || pref === 'off' || pref === 'forced') return false;
           const code = String(track.lang || '').toLowerCase().trim();
@@ -388,8 +424,13 @@ class MpvController extends EventEmitter {
             es: ['es', 'spa', 'spanish'],
             fr: ['fr', 'fre', 'fra', 'french']
           };
-          const keys = map[pref] || [pref.toLowerCase()];
-          return keys.some((k) => code === k || code.startsWith(k + '-') || code.startsWith(k) || title.includes(k));
+          const keys = map[pref] || [String(pref).toLowerCase()];
+          return keys.some((k) => {
+            if (!k) return false;
+            if (code === k || code.startsWith(`${k}-`) || code.startsWith(`${k}_`)) return true;
+            const esc = k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            return new RegExp(`\\b${esc}\\b`, 'i').test(title);
+          });
         };
 
         let audioApplied = false;
@@ -467,6 +508,9 @@ class MpvController extends EventEmitter {
   }
 
   command(args, timeoutMs = 2500) {
+    if (!Array.isArray(args) || args.length === 0 || !ALLOWED_COMMANDS.has(args[0])) {
+      return Promise.reject(new Error(`Disallowed MPV command: ${Array.isArray(args) ? args[0] : ''}`));
+    }
     if (!this.socket || this.socket.destroyed) {
       return Promise.reject(new Error('MPV IPC not connected'));
     }
@@ -511,12 +555,23 @@ class MpvController extends EventEmitter {
   async ensureAlive() {
     if (!this.proc || this.proc.killed || this.proc.exitCode !== null || !this.socket || this.socket.destroyed) {
       if (this.wid && !this.disposed) {
-        await this._spawnWithFallback();
+        this.profileIndex = 0;
+        if (!this.spawnPromise) {
+          this.spawnPromise = this._spawnWithFallback().finally(() => {
+            this.spawnPromise = null;
+          });
+        }
+        await this.spawnPromise;
       }
     }
   }
 
   async loadFile(filePath, options = {}) {
+    const check = security.isAllowedLocalMediaPath(filePath, security.VIDEO_EXT_SET);
+    if (!check.ok) {
+      throw new Error(`Rejected media path: ${check.error}`);
+    }
+    const safePath = check.resolved;
     await this.ensureAlive();
     this.loadGeneration++;
     this.eofSentForGeneration = -1;
@@ -524,29 +579,39 @@ class MpvController extends EventEmitter {
     this.state.rotate = 0;
     this.state.abLoopA = null;
     this.state.abLoopB = null;
-    this.state.timePos = options.startSeconds || 0;
+    this.state.timePos = security.clampNumber(options.startSeconds, 0, 60 * 60 * 24, 0);
     this.state.duration = 0;
-    this.pendingLoadOptions = options;
+    this.state.tracks = [];
+    this.state.aid = null;
+    this.state.sid = null;
+    this.state.videoParams = null;
+    this.pendingLoadOptions = {
+      ...options,
+      volume: typeof options.volume === 'number' ? Math.round(security.clampNumber(options.volume, 0, 200, 100)) : undefined,
+      speed: typeof options.speed === 'number' ? security.clampNumber(options.speed, 0.25, 3.0, 1) : undefined,
+      gamma: typeof options.gamma === 'number' ? Math.round(security.clampNumber(options.gamma, 0, 25, 0)) : undefined,
+      subScale: typeof options.subScale === 'number' ? security.clampNumber(options.subScale, 0.5, 2.0, 1.0) : undefined
+    };
 
     await this.setProperty('video-rotate', 0).catch(() => {});
     await this.setProperty('ab-loop-a', 'no').catch(() => {});
     await this.setProperty('ab-loop-b', 'no').catch(() => {});
-    if (typeof options.volume === 'number') {
-      await this.setProperty('volume', options.volume).catch(() => {});
+    if (typeof this.pendingLoadOptions.volume === 'number') {
+      await this.setProperty('volume', this.pendingLoadOptions.volume).catch(() => {});
     }
-    if (typeof options.mute === 'boolean') {
-      await this.setProperty('mute', options.mute).catch(() => {});
+    if (typeof this.pendingLoadOptions.mute === 'boolean') {
+      await this.setProperty('mute', this.pendingLoadOptions.mute).catch(() => {});
     }
-    await this.setLoopFile(Boolean(options.loopFile)).catch(() => {});
+    await this.setLoopFile(Boolean(this.pendingLoadOptions.loopFile)).catch(() => {});
 
-    if (options.startSeconds && options.startSeconds > 1) {
-      await this.setProperty('start', String(options.startSeconds)).catch(() => {});
+    if (this.state.timePos > 1) {
+      await this.setProperty('start', String(this.state.timePos)).catch(() => {});
     } else {
       await this.setProperty('start', 'none').catch(() => {});
     }
 
     await this.setProperty('pause', false).catch(() => {});
-    await this.command(['loadfile', filePath, 'replace'], 5000);
+    await this.command(['loadfile', safePath, 'replace'], 5000);
   }
 
   async stop() {
@@ -628,7 +693,7 @@ class MpvController extends EventEmitter {
   }
 
   async setSpeed(speed) {
-    const val = Math.max(0.25, Math.min(4.0, Number(speed) || 1));
+    const val = Math.max(0.25, Math.min(3.0, Number(speed) || 1));
     await this.setProperty('speed', val);
   }
 
@@ -648,7 +713,11 @@ class MpvController extends EventEmitter {
   }
 
   async addExternalSubtitle(subPath) {
-    await this.command(['sub-add', subPath, 'select']);
+    const check = security.isAllowedLocalMediaPath(subPath, security.SUB_EXT_SET);
+    if (!check.ok) {
+      throw new Error(`Rejected subtitle path: ${check.error}`);
+    }
+    await this.command(['sub-add', check.resolved, 'select']);
     await this.setProperty('sub-ass-override', 'scale').catch(() => {});
     await this.setProperty('sub-scale', this.state.subScale || 1.0).catch(() => {});
   }
@@ -711,8 +780,18 @@ class MpvController extends EventEmitter {
   }
 
   async takeScreenshot(outPath) {
-    await this.command(['screenshot-to-file', outPath, 'video'], 5000);
-    return outPath;
+    if (typeof outPath !== 'string' || !outPath.trim()) {
+      throw new Error('Invalid screenshot path');
+    }
+    const resolved = path.resolve(outPath);
+    if (this.allowedScreenshotsDir && !security.isPathInsideDir(resolved, this.allowedScreenshotsDir, false)) {
+      throw new Error('Screenshot target outside allowed screenshots directory');
+    }
+    if (path.extname(resolved).toLowerCase() !== '.png') {
+      throw new Error('Screenshot must be a PNG file');
+    }
+    await this.command(['screenshot-to-file', resolved, 'video'], 5000);
+    return resolved;
   }
 
   async frameStep() {
@@ -755,12 +834,18 @@ class MpvController extends EventEmitter {
       try { sock.write(JSON.stringify({ command: ['quit'] }) + '\n'); } catch {}
       try { sock.destroy(); } catch {}
     }
-    if (proc && proc.pid) {
+    if (proc && proc.pid && proc.exitCode === null) {
       try { proc.kill('SIGKILL'); } catch {}
       if (process.platform === 'win32') {
-        try {
-          execSync(`taskkill /F /T /PID ${proc.pid}`, { stdio: 'ignore', windowsHide: true });
-        } catch {}
+        // Non-blocking fallback only while exitCode is null (M24)
+        const pid = Number(proc.pid);
+        if (Number.isInteger(pid) && pid > 0) {
+          setTimeout(() => {
+            if (proc.exitCode === null) {
+              execFile('taskkill', ['/F', '/T', '/PID', String(pid)], { windowsHide: true, timeout: 2000 }, () => {});
+            }
+          }, 150);
+        }
       }
     }
   }

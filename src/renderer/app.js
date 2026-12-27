@@ -33,6 +33,8 @@
     returnHomeTab: 'library', // remembers which tab opened the player
     library: { folders: [], continueWatching: [], progressMap: {}, watchedMap: {}, hiddenFolders: [], settings: { autoNext: true, autoNextDelay: 8, skipIntroSeconds: 85, defaultAudioLang: 'file', defaultSubLang: 'file', dialogueNormalizer: false, avViewMode: 'flat', volume: 100, mute: false, subScale: 1.0, showRemainingTime: false, loopMode: 'off' } },
     searchQuery: '',
+    searchQueryLibrary: '',
+    searchQueryAllVideos: '',
     // All Videos & PC Scan state
     avSourceFilter: 'all', // 'all' | 'library' | 'scan' | 'appdata'
     avAppDataZone: 'all', // 'all' | 'local' | 'roaming'
@@ -108,18 +110,15 @@
 
   const $ = (id) => document.getElementById(id);
 
+  // Convert local cache thumbnail/preview paths to safe ott-media:// protocol URLs (C1)
   function toFileUrl(filePath) {
-    if (!filePath) return '';
-    const normalized = filePath.replace(/\\/g, '/');
-    const encoded = encodeURI('file:///' + normalized.replace(/^\/+/, ''))
-      .replace(/#/g, '%23')
-      .replace(/\?/g, '%3F');
-    return encoded;
+    if (!filePath || typeof filePath !== 'string') return '';
+    return `ott-media://local?p=${encodeURIComponent(filePath)}`;
   }
 
   function formatTime(sec) {
-    if (!sec || !Number.isFinite(sec) || sec < 0) return '0:00';
-    const total = Math.floor(sec);
+    if (sec === null || sec === undefined || !Number.isFinite(Number(sec)) || Number(sec) < 0) return '0:00';
+    const total = Math.floor(Number(sec));
     const h = Math.floor(total / 3600);
     const m = Math.floor((total % 3600) / 60);
     const s = total % 60;
@@ -150,16 +149,22 @@
   }
 
   function escapeHtml(str) {
-    return String(str || '')
+    if (str === null || str === undefined) return '';
+    return String(str)
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;')
+      .replace(/`/g, '&#96;');
   }
 
   function formatFileSize(bytes) {
-    if (!bytes || bytes <= 0) return '—';
-    const mb = bytes / (1024 * 1024);
+    const b = Number(bytes);
+    if (!Number.isFinite(b) || b <= 0) return '—';
+    if (b < 1024) return `${Math.round(b)} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+    const mb = b / (1024 * 1024);
     if (mb >= 1024) return `${(mb / 1024).toFixed(2)} GB`;
     if (mb >= 10) return `${Math.round(mb)} MB`;
     return `${mb.toFixed(1)} MB`;
@@ -527,13 +532,40 @@
 
   function maybeAutoStartLaptopScan() {
     if (state.pcScanRunning) return;
+    const settings = (state.library && state.library.settings) || {};
+    // Require explicit user consent before scanning the whole PC (H6)
+    if (!settings.scanConsentGiven) {
+      if (!state.consentPromptShown) {
+        state.consentPromptShown = true;
+        const modal = $('scan-consent-modal');
+        if (modal) modal.classList.remove('hidden');
+      }
+      return;
+    }
     if (isFullScanStale()) {
       startAutoLaptopScan(false, false);
     }
   }
 
   async function loadLibrary() {
-    state.library = await window.ottPlay.getLibrary();
+    if (!window.ottPlay) {
+      const grid = $('library-grid');
+      if (grid) {
+        grid.innerHTML = `<div class="inline-error-banner"><strong>Failed to initialize native bridge.</strong><span>Please restart OTT Play.</span></div>`;
+      }
+      return;
+    }
+    try {
+      state.library = await window.ottPlay.getLibrary();
+    } catch (err) {
+      const grid = $('library-grid');
+      if (grid) {
+        grid.innerHTML = `<div class="inline-error-banner"><strong>Could not load library.</strong><span>${escapeHtml((err && err.message) || 'Unknown error')}</span><button class="btn btn-primary btn-sm" id="btn-retry-load-lib" type="button">Retry</button></div>`;
+        const retryBtn = $('btn-retry-load-lib');
+        if (retryBtn) retryBtn.addEventListener('click', () => loadLibrary());
+      }
+      return;
+    }
     if (state.library.pcScanCache) {
       state.pcScanCache = state.library.pcScanCache;
     }
@@ -570,11 +602,14 @@
 
   function switchHomeTab(tab) {
     state.homeTab = tab;
+    state.searchQuery = tab === 'all-videos' ? state.searchQueryAllVideos : state.searchQueryLibrary;
     $('nav-library').classList.toggle('active', tab === 'library');
     $('nav-all-videos').classList.toggle('active', tab === 'all-videos');
     $('library-view').classList.toggle('hidden', tab !== 'library');
     $('all-videos-view').classList.toggle('hidden', tab !== 'all-videos');
-    $('library-search').placeholder = tab === 'all-videos'
+    const searchEl = $('library-search');
+    searchEl.value = state.searchQuery;
+    searchEl.placeholder = tab === 'all-videos'
       ? 'Search videos or paths...'
       : 'Search folders or shows...';
     if (tab === 'all-videos') {
@@ -670,8 +705,11 @@
     if (btn) btn.classList.toggle('hidden', list.length === 0);
   }
 
+  const dupHashCache = new Map(); // cacheKey -> partialSha256 | null
+  let dupVerifySeq = 0;
+
   function detectDuplicates(items) {
-    // Group by exact byte size + duration rounded to 2s bucket when duration > 0
+    // Group by exact byte size + duration rounded to 1.2s when duration > 0 (H17)
     const bySize = new Map();
     for (const v of items) {
       if (!v || !v.size) continue;
@@ -680,6 +718,8 @@
     }
     const dupGroups = [];
     const dupPaths = new Set();
+    const possibleDupPaths = new Set();
+    const needHash = [];
     for (const [, group] of bySize) {
       if (group.length < 2) continue;
       const visited = new Set();
@@ -687,25 +727,78 @@
         if (visited.has(i)) continue;
         const cluster = [group[i]];
         visited.add(i);
+        let allDurKnown = (group[i].duration || 0) > 0;
         for (let j = i + 1; j < group.length; j++) {
           if (visited.has(j)) continue;
           const d1 = group[i].duration || 0;
           const d2 = group[j].duration || 0;
-          // If both have duration, require <= 1s diff; otherwise exact byte size match
           if ((d1 > 0 && d2 > 0 && Math.abs(d1 - d2) <= 1.2) || d1 === 0 || d2 === 0) {
             cluster.push(group[j]);
             visited.add(j);
+            if (d2 <= 0) allDurKnown = false;
           }
         }
         if (cluster.length >= 2) {
           // Prefer Library copy first so "Select Extra Copies" keeps the Library copy!
           cluster.sort((a, b) => (a.source === 'library' ? -1 : 1) - (b.source === 'library' ? -1 : 1));
-          dupGroups.push(cluster);
-          cluster.forEach((x) => dupPaths.add(x.path.toLowerCase()));
+          const hashes = cluster.map((x) => dupHashCache.get(`${x.path}|${x.size}|${Math.floor(x.mtimeMs || 0)}`));
+          const allHashed = hashes.every((h) => typeof h === 'string' && h.length > 0);
+          const anyMissingHash = hashes.some((h) => h === undefined);
+          if (allDurKnown && anyMissingHash) {
+            cluster.forEach((x) => {
+              const hk = `${x.path}|${x.size}|${Math.floor(x.mtimeMs || 0)}`;
+              if (!dupHashCache.has(hk)) needHash.push(x);
+            });
+          }
+          if (allHashed) {
+            // Split strictly by verified partial SHA-256 hash!
+            const byHash = new Map();
+            cluster.forEach((x, idx) => {
+              const h = hashes[idx];
+              if (!byHash.has(h)) byHash.set(h, []);
+              byHash.get(h).push(x);
+            });
+            for (const sub of byHash.values()) {
+              if (sub.length >= 2) {
+                sub.verified = true;
+                dupGroups.push(sub);
+                sub.forEach((x) => dupPaths.add(x.path.toLowerCase()));
+              }
+            }
+          } else {
+            // Unverified size-only or unknown-duration match: NEVER auto-select!
+            cluster.verified = false;
+            dupGroups.push(cluster);
+            cluster.forEach((x) => possibleDupPaths.add(x.path.toLowerCase()));
+          }
         }
       }
     }
-    return { dupGroups, dupPaths };
+    return { dupGroups, dupPaths, possibleDupPaths, needHash };
+  }
+
+  async function verifyDuplicateHashes(candidates) {
+    if (!Array.isArray(candidates) || candidates.length === 0) return;
+    if (!window.ottPlay || typeof window.ottPlay.hashDuplicateCandidates !== 'function') return;
+    const seq = ++dupVerifySeq;
+    const uniquePaths = [...new Set(candidates.map((v) => v.path).filter(Boolean))];
+    if (uniquePaths.length === 0) return;
+    try {
+      const res = await window.ottPlay.hashDuplicateCandidates(uniquePaths);
+      if (seq !== dupVerifySeq || !res || !res.ok || !res.hashes) return;
+      let updated = false;
+      for (const v of candidates) {
+        const hk = `${v.path}|${v.size}|${Math.floor(v.mtimeMs || 0)}`;
+        const h = res.hashes[v.path];
+        if (typeof h === 'string' && h.length > 0) {
+          dupHashCache.set(hk, h);
+          updated = true;
+        }
+      }
+      if (updated && state.mode === 'home' && state.homeTab === 'all-videos' && state.avCategory === 'duplicates') {
+        renderAllVideos();
+      }
+    } catch {}
   }
 
   function updateBulkActionBar() {
@@ -722,11 +815,18 @@
     }
 
     const merged = getMergedAllVideos();
+    const visibleSet = new Set(state.visibleCardOrder || []);
+    let hiddenCount = 0;
+    for (const p of state.selectedPaths) {
+      if (!visibleSet.has(p)) hiddenCount++;
+    }
     let totalBytes = 0;
     for (const v of merged) {
       if (state.selectedPaths.has(v.path)) totalBytes += v.size || 0;
     }
-    $('bulk-count').textContent = `${state.selectedPaths.size} selected`;
+    $('bulk-count').textContent = hiddenCount > 0
+      ? `${state.selectedPaths.size} selected (${hiddenCount} not in view)`
+      : `${state.selectedPaths.size} selected`;
     $('bulk-size').textContent = `(${formatFileSize(totalBytes)})`;
     $('btn-bulk-rename').disabled = state.selectedPaths.size !== 1;
     bar.classList.remove('hidden');
@@ -768,7 +868,7 @@
     updateBulkActionBar();
   }
 
-  function renderVideoCardHtml(v, dupPaths, watchedMap) {
+  function renderVideoCardHtml(v, dupPaths, watchedMap, possibleDupPaths) {
     const thumbHtml = v.thumbPath
       ? `<img src="${toFileUrl(v.thumbPath)}" alt="" loading="lazy" />`
       : `<svg class="av-thumb-placeholder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -779,7 +879,9 @@
     const srcBadge = v.source === 'library'
       ? `<span class="av-source-badge library">Library</span>`
       : `<span class="av-source-badge">PC</span>`;
-    const isDup = dupPaths.has(String(v.path || '').toLowerCase());
+    const lowerPath = String(v.path || '').toLowerCase();
+    const isDup = dupPaths.has(lowerPath);
+    const isPossibleDup = !isDup && possibleDupPaths && possibleDupPaths.has(lowerPath);
     const isWatched = Boolean(watchedMap[v.path]);
     const isSel = state.selectedPaths.has(v.path);
     const lazyAttrs = !v.thumbPath && v.cacheKey
@@ -791,10 +893,10 @@
         <div class="av-thumb" ${lazyAttrs}>
           ${thumbHtml}
           ${srcBadge}
-          <button class="av-select-check" data-check-path="${escapeHtml(v.path)}" type="button" title="Select">${isSel ? '&#10003;' : ''}</button>
+          <button class="av-select-check" data-check-path="${escapeHtml(v.path)}" type="button" title="Select" aria-label="Select video">${isSel ? '&#10003;' : ''}</button>
           <div class="av-badges-bottom-left">
             ${isWatched ? '<span class="av-watched-badge" title="Watched">&#10003;</span>' : ''}
-            ${isDup ? '<span class="av-dup-badge" title="Possible duplicate copy">DUPLICATE</span>' : ''}
+            ${isDup ? '<span class="av-dup-badge" title="Verified duplicate copy (matching size, duration & partial hash)">DUPLICATE</span>' : (isPossibleDup ? '<span class="av-dup-badge possible" title="Possible duplicate — verify before deleting">POSSIBLE</span>' : '')}
           </div>
           ${durBadge}
         </div>
@@ -814,43 +916,56 @@
     `;
   }
 
+  // Delegated listeners on #all-videos-grid (H20) — zero per-card rebinding per render
+  const delegatedAvGrids = new WeakSet();
   function bindAllVideoCards(container) {
-    container.querySelectorAll('.av-card').forEach((card) => {
-      card.addEventListener('click', async (e) => {
-        const vp = card.getAttribute('data-av-path');
-        const locBtn = e.target.closest('[data-locate-path]');
-        if (locBtn) {
-          e.stopPropagation();
-          window.ottPlay.showInFolder(locBtn.getAttribute('data-locate-path'));
-          return;
-        }
-        const checkBtn = e.target.closest('[data-check-path]');
-        if (checkBtn) {
-          e.stopPropagation();
-          toggleCardSelection(vp, e.shiftKey);
-          const checkEl = card.querySelector('.av-select-check');
-          if (checkEl) checkEl.innerHTML = state.selectedPaths.has(vp) ? '&#10003;' : '';
-          return;
-        }
-        if (state.selectMode) {
-          e.preventDefault();
-          toggleCardSelection(vp, e.shiftKey);
-          const checkEl = card.querySelector('.av-select-check');
-          if (checkEl) checkEl.innerHTML = state.selectedPaths.has(vp) ? '&#10003;' : '';
-          return;
-        }
-        if (!vp) return;
+    if (!container || delegatedAvGrids.has(container)) return;
+    delegatedAvGrids.add(container);
+
+    container.addEventListener('click', async (e) => {
+      const card = e.target.closest('.av-card');
+      if (!card || !container.contains(card)) return;
+      const vp = card.getAttribute('data-av-path');
+      const locBtn = e.target.closest('[data-locate-path]');
+      if (locBtn) {
+        e.stopPropagation();
+        window.ottPlay.showInFolder(locBtn.getAttribute('data-locate-path'));
+        return;
+      }
+      const checkBtn = e.target.closest('[data-check-path]');
+      if (checkBtn) {
+        e.stopPropagation();
+        toggleCardSelection(vp, e.shiftKey);
+        const checkEl = card.querySelector('.av-select-check');
+        if (checkEl) checkEl.innerHTML = state.selectedPaths.has(vp) ? '&#10003;' : '';
+        return;
+      }
+      if (state.selectMode) {
+        e.preventDefault();
+        toggleCardSelection(vp, e.shiftKey);
+        const checkEl = card.querySelector('.av-select-check');
+        if (checkEl) checkEl.innerHTML = state.selectedPaths.has(vp) ? '&#10003;' : '';
+        return;
+      }
+      if (!vp) return;
+      try {
         const res = await window.ottPlay.openVideoWithFolder(vp);
         if (res && res.ok && res.folder && res.folder.videos && res.folder.videos.length > 0) {
           openFolderInPlayer(res.folder, Math.max(0, res.startIndex || 0));
+        } else {
+          showHomeToast((res && res.error) || 'Could not open video file.');
         }
-      });
+      } catch (err) {
+        showHomeToast((err && err.message) || 'Could not open video file.');
+      }
+    });
 
-      card.addEventListener('contextmenu', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        openCardContextMenu(card.getAttribute('data-av-path'), e.clientX, e.clientY);
-      });
+    container.addEventListener('contextmenu', (e) => {
+      const card = e.target.closest('.av-card');
+      if (!card || !container.contains(card)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openCardContextMenu(card.getAttribute('data-av-path'), e.clientX, e.clientY);
     });
   }
 
@@ -916,8 +1031,11 @@
       return true;
     });
 
-    const { dupGroups, dupPaths } = detectDuplicates(basePool);
+    const { dupGroups, dupPaths, possibleDupPaths, needHash } = detectDuplicates(basePool);
     currentDupGroups = dupGroups;
+    if (state.avCategory === 'duplicates' && needHash.length > 0) {
+      verifyDuplicateHashes(needHash);
+    }
 
     let items = basePool;
     if (!inAppData) {
@@ -969,8 +1087,13 @@
     }
 
     empty.classList.add('hidden');
-    const visible = items.slice(0, 500);
+    const limit = state.avDisplayLimit || 500;
+    const visible = items.slice(0, limit);
+    const hasMore = items.length > visible.length;
     state.visibleCardOrder = visible.map((v) => v.path);
+    $('all-videos-count').textContent = hasMore
+      ? `Showing ${visible.length} of ${items.length} videos`
+      : `${items.length} ${items.length === 1 ? 'video' : 'videos'}`;
 
     if (state.avGroupByFolder && state.avCategory !== 'duplicates') {
       grid.className = 'all-videos-groups';
@@ -1000,7 +1123,7 @@
               </div>
             </div>
             <div class="all-videos-grid">
-              ${g.items.map((v) => renderVideoCardHtml(v, dupPaths, watchedMap)).join('')}
+              ${g.items.map((v) => renderVideoCardHtml(v, dupPaths, watchedMap, possibleDupPaths)).join('')}
             </div>
           </div>
         `;
@@ -1042,18 +1165,26 @@
         <div class="av-folder-group">
           <div class="av-folder-header">
             <div class="av-folder-header-left">
-              <span class="av-folder-path">Duplicate Group #${idx + 1}</span>
-              <span class="av-folder-meta">${group.length} copies &bull; ${formatFileSize(group[0].size)} each</span>
+              <span class="av-folder-path">Duplicate Group #${Number(idx) + 1}${group.verified ? '' : ' — Possible (verify)'}</span>
+              <span class="av-folder-meta">${Number(group.length)} copies &bull; ${formatFileSize(group[0].size)} each</span>
             </div>
           </div>
           <div class="all-videos-grid">
-            ${group.map((v) => renderVideoCardHtml(v, dupPaths, watchedMap)).join('')}
+            ${group.map((v) => renderVideoCardHtml(v, dupPaths, watchedMap, possibleDupPaths)).join('')}
           </div>
         </div>
       `).join('');
     } else {
       grid.className = 'all-videos-grid';
-      grid.innerHTML = visible.map((v) => renderVideoCardHtml(v, dupPaths, watchedMap)).join('');
+      grid.innerHTML = visible.map((v) => renderVideoCardHtml(v, dupPaths, watchedMap, possibleDupPaths)).join('')
+        + (hasMore ? `<div class="av-show-more-wrap"><button id="btn-av-show-more" class="btn btn-ghost btn-sm" type="button">Show more (${items.length - visible.length} remaining)</button></div>` : '');
+      const moreBtn = $('btn-av-show-more');
+      if (moreBtn) {
+        moreBtn.addEventListener('click', () => {
+          state.avDisplayLimit = (state.avDisplayLimit || 500) + 500;
+          renderAllVideos();
+        });
+      }
     }
 
     ensureThumbObserver();
@@ -1101,10 +1232,17 @@
   $('btn-select-extra-dups').addEventListener('click', () => {
     state.selectMode = true;
     state.selectedPaths.clear();
+    let added = 0;
     for (const grp of currentDupGroups) {
+      // H17: NEVER auto-select unverified size-only or unknown-duration matches!
+      if (!grp.verified) continue;
       for (let i = 1; i < grp.length; i++) {
         state.selectedPaths.add(grp[i].path);
+        added++;
       }
+    }
+    if (added === 0) {
+      showHomeToast('No hash-verified duplicate copies to auto-select yet — verify possible matches manually.', 3600);
     }
     renderAllVideos();
   });
@@ -1178,6 +1316,8 @@
   window.addEventListener('click', (e) => {
     if (!e.target.closest('#card-context-menu')) closeContextMenu();
   });
+  window.addEventListener('resize', closeContextMenu);
+  window.addEventListener('scroll', closeContextMenu, true);
   $('card-context-menu').addEventListener('click', async (e) => {
     const item = e.target.closest('[data-ctx]');
     if (!item || !ctxTargetPath) return;
@@ -1246,9 +1386,21 @@
   });
   $('btn-rename-confirm').addEventListener('click', async () => {
     if (!renameTargetPath) return;
+    const targetPath = renameTargetPath;
+    const confirmBtn = $('btn-rename-confirm');
+    if (confirmBtn.disabled) return;
+    confirmBtn.disabled = true;
     const newBaseName = $('rename-input').value;
     const renameSubs = !$('rename-sub-wrap').classList.contains('hidden') && $('rename-sub-check').checked;
-    const res = await window.ottPlay.renameVideo({ oldPath: renameTargetPath, newBaseName, renameSubs });
+    let res;
+    try {
+      res = await window.ottPlay.renameVideo({ oldPath: targetPath, newBaseName, renameSubs });
+    } catch (err) {
+      res = { ok: false, error: (err && err.message) || 'Rename failed' };
+    } finally {
+      confirmBtn.disabled = false;
+    }
+    if (renameTargetPath !== targetPath) return;
     if (!res || !res.ok) {
       $('rename-error').textContent = (res && res.error) || 'Rename failed';
       $('rename-error').classList.remove('hidden');
@@ -1263,7 +1415,6 @@
         state.selectedPaths.delete(res.oldPath);
         state.selectedPaths.add(res.newPath);
       }
-      // Update active playlist entry if present
       state.playlist.forEach((pv) => {
         if (pv.path && pv.path.toLowerCase() === res.oldPath.toLowerCase()) {
           pv.path = res.newPath;
@@ -1271,7 +1422,11 @@
           pv.title = res.newTitle;
         }
       });
-      showHomeToast(`Renamed to ${res.newRawName}`);
+      const subFailCount = Array.isArray(res.failedSubs) ? res.failedSubs.length : 0;
+      const msg = subFailCount > 0
+        ? `Renamed to ${res.newRawName} (${subFailCount} subtitle${subFailCount === 1 ? '' : 's'} could not be renamed)`
+        : `Renamed to ${res.newRawName}`;
+      showHomeToast(msg, subFailCount > 0 ? 4000 : 2800);
     }
     closeRenameModal();
     renderHome();
@@ -1286,15 +1441,14 @@
     const merged = getMergedAllVideos();
     const byPath = new Map(merged.map((v) => [v.path, v]));
     let totalBytes = 0;
-    const names = trashTargets.map((p) => {
+    const rows = trashTargets.map((p) => {
       const m = byPath.get(p);
       if (m) totalBytes += m.size || 0;
-      return p.split(/[\\/]/).pop() || p;
+      return `<li>${escapeHtml(p)}</li>`;
     });
     $('trash-summary').textContent = `Move ${trashTargets.length} ${trashTargets.length === 1 ? 'video' : 'videos'} (${formatFileSize(totalBytes)}) to Recycle Bin?`;
-    const preview = names.slice(0, 5).map((n) => `<li>${escapeHtml(n)}</li>`);
-    if (names.length > 5) preview.push(`<li>...and ${names.length - 5} more</li>`);
-    $('trash-preview-list').innerHTML = preview.join('');
+    // H17: show scrollable list of ALL selected files with full paths
+    $('trash-preview-list').innerHTML = rows.join('');
     $('trash-modal').classList.remove('hidden');
   }
   function closeTrashModal() {
@@ -1304,23 +1458,40 @@
   $('btn-close-trash').addEventListener('click', closeTrashModal);
   $('btn-trash-cancel').addEventListener('click', closeTrashModal);
   $('btn-trash-confirm').addEventListener('click', async () => {
+    const confirmBtn = $('btn-trash-confirm');
+    if (confirmBtn.disabled || trashTargets.length === 0) return;
+    confirmBtn.disabled = true;
     const targets = [...trashTargets];
     closeTrashModal();
-    const res = await window.ottPlay.trashVideos(targets);
+    let res;
+    try {
+      res = await window.ottPlay.trashVideos(targets);
+    } catch (err) {
+      res = { ok: false, error: (err && err.message) || 'Delete failed', trashed: [], failed: [] };
+    } finally {
+      confirmBtn.disabled = false;
+    }
     if (res && res.library) {
       state.library = res.library;
       if (res.library.pcScanCache) state.pcScanCache = res.library.pcScanCache;
     }
-    const okCount = (res && res.trashed && res.trashed.length) || 0;
-    const failCount = (res && res.failed && res.failed.length) || 0;
-    if (res && res.trashed) {
+    const okCount = (res && Array.isArray(res.trashed) && res.trashed.length) || 0;
+    const failList = (res && Array.isArray(res.failed) && res.failed) || [];
+    const failCount = failList.length;
+    if (res && Array.isArray(res.trashed)) {
       res.trashed.forEach((p) => state.selectedPaths.delete(p));
     }
     if (state.selectedPaths.size === 0) exitSelectMode();
-    const msg = failCount > 0
-      ? `Moved ${okCount} to Recycle Bin (${failCount} skipped)`
-      : `Moved ${okCount} ${okCount === 1 ? 'video' : 'videos'} to Recycle Bin`;
-    showHomeToast(msg, 3200);
+    let msg;
+    if (res && res.ok === false && okCount === 0) {
+      msg = res.error || (failList[0] && failList[0].reason) || 'Could not move files to Recycle Bin';
+    } else if (failCount > 0) {
+      const firstReason = failList[0] && failList[0].reason ? `: ${failList[0].reason}` : '';
+      msg = `Moved ${okCount} to Recycle Bin (${failCount} skipped${firstReason})`;
+    } else {
+      msg = `Moved ${okCount} ${okCount === 1 ? 'video' : 'videos'} to Recycle Bin`;
+    }
+    showHomeToast(msg, 3800);
     renderHome();
     renderAllVideos();
     updateBulkActionBar();
@@ -1335,8 +1506,8 @@
     } else {
       el.innerHTML = list.map((fp) => `
         <div class="scan-root-item">
-          <div class="scan-root-left" style="flex:1;min-width:0">
-            <div class="scan-root-path" title="${escapeHtml(fp)}" style="color:#fff">${escapeHtml(fp)}</div>
+          <div class="scan-root-left flex-1-min-w-0">
+            <div class="scan-root-path text-white" title="${escapeHtml(fp)}">${escapeHtml(fp)}</div>
           </div>
           <button class="btn btn-ghost btn-sm" data-unhide="${escapeHtml(fp)}" type="button">Unhide</button>
         </div>
@@ -1420,6 +1591,7 @@
     $('set-autonext-delay').value = String(typeof s.autoNextDelay === 'number' ? s.autoNextDelay : 8);
     $('set-skip-intro').value = String(s.skipIntroSeconds || 85);
     $('set-dialogue-boost').checked = Boolean(s.dialogueNormalizer);
+    if ($('set-include-appdata')) $('set-include-appdata').checked = Boolean(s.includeAppData);
     if (!updateChecking && !updateDownloading) {
       $('update-status').classList.add('hidden');
       resetUpdateBoxUI();
@@ -1459,7 +1631,8 @@
         setUpdateStatus(res.message || `You're on the latest version (v${res.currentVersion})`, 'status-ok');
       } else if (res.status === 'update-available') {
         latestUpdateInfo = res;
-        setUpdateStatus(`New version available: ${res.tagName || `v${res.latestVersion}`}`, 'status-warn');
+        const noChecksumNote = res.hasInstaller && !res.hasChecksum ? ' (checksum missing — use View Release)' : '';
+        setUpdateStatus(`New version available: ${res.tagName || `v${res.latestVersion}`}${noChecksumNote}`, 'status-warn');
         $('update-new-tag').textContent = res.tagName || `v${res.latestVersion}`;
         $('update-asset-size').textContent = res.assetSize > 0 ? formatFileSize(res.assetSize) : '';
         const notesEl = $('update-notes');
@@ -1469,7 +1642,7 @@
         } else {
           notesEl.classList.add('hidden');
         }
-        $('btn-download-update').classList.toggle('hidden', !res.downloadUrl);
+        $('btn-download-update').classList.toggle('hidden', !res.hasInstaller || !res.hasChecksum);
         $('update-available-box').classList.remove('hidden');
       } else {
         setUpdateStatus((res && res.message) || 'Could not check for updates.', 'status-err');
@@ -1493,7 +1666,7 @@
   });
 
   $('btn-download-update').addEventListener('click', async () => {
-    if (!latestUpdateInfo || !latestUpdateInfo.downloadUrl || updateDownloading) return;
+    if (!latestUpdateInfo || !latestUpdateInfo.hasInstaller || !latestUpdateInfo.hasChecksum || updateDownloading) return;
     updateDownloading = true;
     const dlBtn = $('btn-download-update');
     dlBtn.disabled = true;
@@ -1502,14 +1675,14 @@
     $('update-progress-fill').style.width = '0%';
     $('update-progress-pct').textContent = '0%';
     try {
-      const res = await window.ottPlay.downloadUpdate(latestUpdateInfo.downloadUrl, latestUpdateInfo.assetName);
-      if (res && res.ok && res.filePath) {
-        downloadedInstallerPath = res.filePath;
+      const res = await window.ottPlay.downloadUpdate();
+      if (res && res.ok && res.verified) {
+        downloadedInstallerPath = 'verified';
         $('update-progress-fill').style.width = '100%';
         $('update-progress-pct').textContent = '100%';
         dlBtn.classList.add('hidden');
         $('btn-run-installer').classList.remove('hidden');
-        setUpdateStatus('Update downloaded to Downloads. Click Run Installer to upgrade.', 'status-ok');
+        setUpdateStatus('Verified update downloaded to a private temp folder. Click Run Installer to upgrade.', 'status-ok');
       } else {
         dlBtn.disabled = false;
         dlBtn.textContent = 'Download Update';
@@ -1526,16 +1699,18 @@
 
   $('btn-run-installer').addEventListener('click', async () => {
     if (!downloadedInstallerPath) return;
-    const res = await window.ottPlay.runInstaller(downloadedInstallerPath);
-    if (!res || !res.ok) {
-      setUpdateStatus((res && res.error) || 'Could not launch installer.', 'status-err');
+    try {
+      const res = await window.ottPlay.runInstaller();
+      if (!res || !res.ok) {
+        setUpdateStatus((res && res.error) || 'Could not launch installer.', 'status-err');
+      }
+    } catch {
+      setUpdateStatus('Could not launch installer.', 'status-err');
     }
   });
 
   $('btn-view-release').addEventListener('click', () => {
-    if (latestUpdateInfo && latestUpdateInfo.htmlUrl) {
-      window.ottPlay.openReleaseUrl(latestUpdateInfo.htmlUrl);
-    }
+    window.ottPlay.openReleaseUrl().catch(() => {});
   });
   $('btn-all-releases').addEventListener('click', () => {
     window.ottPlay.openAllReleases();
@@ -1548,7 +1723,8 @@
       defaultSubLang: $('set-default-sub').value,
       autoNextDelay: Number($('set-autonext-delay').value),
       skipIntroSeconds,
-      dialogueNormalizer: Boolean($('set-dialogue-boost').checked)
+      dialogueNormalizer: Boolean($('set-dialogue-boost').checked),
+      includeAppData: $('set-include-appdata') ? Boolean($('set-include-appdata').checked) : false
     };
     state.library.settings = await window.ottPlay.updateSettings(partial);
     state.dialogueNormalizer = partial.dialogueNormalizer;
@@ -1604,7 +1780,7 @@
         <label class="scan-root-item">
           <div class="scan-root-left">
             <input type="checkbox" data-scan-root-idx="${i}" ${checked ? 'checked' : ''} />
-            <div style="min-width:0">
+            <div class="min-w-0">
               <div class="scan-root-label">${escapeHtml(r.label)}</div>
               <div class="scan-root-path" title="${escapeHtml(r.path)}">${escapeHtml(r.path)}</div>
             </div>
@@ -1743,7 +1919,7 @@
             </div>
             <button class="cw-remove-btn" data-cw-remove="${escapeHtml(item.videoPath)}" title="Remove from Continue Watching">&times;</button>
             <div class="cw-progress-track">
-              <div class="cw-progress-fill" style="width:${pct.toFixed(1)}%"></div>
+              <div class="cw-progress-fill" data-pct="${pct.toFixed(1)}"></div>
             </div>
           </div>
           <div class="cw-meta">
@@ -1756,6 +1932,10 @@
         </div>
       `;
     }).join('');
+
+    row.querySelectorAll('.cw-progress-fill[data-pct]').forEach((el) => {
+      el.style.width = `${el.getAttribute('data-pct')}%`;
+    });
 
     row.querySelectorAll('.cw-card').forEach((card) => {
       card.addEventListener('click', (e) => {
@@ -1891,18 +2071,53 @@
     }
   });
 
+  let searchDebounceTimer = null;
   $('library-search').addEventListener('input', (e) => {
-    state.searchQuery = e.target.value || '';
-    if (state.homeTab === 'all-videos') {
-      renderAllVideos();
-    } else {
-      renderHome();
-    }
+    const val = e.target.value || '';
+    state.searchQuery = val;
+    if (state.homeTab === 'all-videos') state.searchQueryAllVideos = val;
+    else state.searchQueryLibrary = val;
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = setTimeout(() => {
+      if (state.homeTab === 'all-videos') {
+        renderAllVideos();
+      } else {
+        renderHome();
+      }
+    }, 140);
   });
 
   // ================= SWITCHING BETWEEN HOME & PLAYER =================
+  // First-Run PC Scan Consent Modal handlers (H6)
+  function closeScanConsentModal() {
+    const m = $('scan-consent-modal');
+    if (m) m.classList.add('hidden');
+  }
+  if ($('btn-close-scan-consent')) $('btn-close-scan-consent').addEventListener('click', closeScanConsentModal);
+  if ($('btn-scan-consent-skip')) {
+    $('btn-scan-consent-skip').addEventListener('click', async () => {
+      closeScanConsentModal();
+      showHomeToast('Auto-scan skipped. You can add folders anytime or use Scan Settings.');
+    });
+  }
+  if ($('btn-scan-consent-allow')) {
+    $('btn-scan-consent-allow').addEventListener('click', async () => {
+      const includeAppData = $('consent-include-appdata') ? Boolean($('consent-include-appdata').checked) : false;
+      closeScanConsentModal();
+      try {
+        state.library.settings = await window.ottPlay.updateSettings({
+          scanConsentGiven: true,
+          includeAppData
+        });
+        startAutoLaptopScan(true, true);
+      } catch {
+        showHomeToast('Could not start local scan');
+      }
+    });
+  }
+
   function closeAllModals() {
-    ['settings-modal', 'rename-modal', 'trash-modal', 'remove-folder-modal', 'hidden-folders-modal', 'pc-scan-modal', 'shortcuts-modal'].forEach((id) => {
+    ['settings-modal', 'rename-modal', 'trash-modal', 'remove-folder-modal', 'hidden-folders-modal', 'pc-scan-modal', 'scan-consent-modal', 'shortcuts-modal'].forEach((id) => {
       const el = $(id);
       if (el) el.classList.add('hidden');
     });
@@ -2316,6 +2531,7 @@
     const nextVid = state.playlist[nextIdx];
     if (!nextVid) return;
 
+    state.upNextIndex = nextIdx;
     state.upNextRemaining = delaySec;
     $('up-next-title').textContent = nextVid.title || nextVid.rawName || 'Next Episode';
     $('up-next-sec').textContent = String(delaySec);
@@ -2366,6 +2582,12 @@
     }
     $('seek-fill').style.width = `${pct}%`;
     $('seek-thumb').style.left = `${pct}%`;
+    const sb = $('seek-bar');
+    if (sb) {
+      sb.setAttribute('aria-valuemax', String(Math.round(dur)));
+      sb.setAttribute('aria-valuenow', String(Math.round(pos)));
+      sb.setAttribute('aria-valuetext', `${formatTime(pos)} of ${formatTime(dur)}`);
+    }
   }
 
   $('time-total').addEventListener('click', (e) => {
@@ -2475,14 +2697,17 @@
     return { ratio, seconds: ratio * (state.duration || 0), width: rect.width };
   }
 
+  let previewReqSeq = 0;
   function requestHoverPreview(seconds) {
     if (!state.currentVideo || !state.currentVideo.path) return;
     const targetPath = state.currentVideo.path;
     const dur = state.duration || 0;
+    const seq = ++previewReqSeq;
     clearTimeout(state.previewDebounce);
     state.previewDebounce = setTimeout(async () => {
       try {
         const res = await window.ottPlay.requestPreview(targetPath, seconds, dur);
+        if (seq !== previewReqSeq) return;
         if (res && res.ok && res.previewPath && state.currentVideo && state.currentVideo.path === targetPath) {
           seekPreviewImg.src = toFileUrl(res.previewPath);
           seekPreviewImg.classList.remove('hidden');
@@ -2490,6 +2715,14 @@
       } catch {}
     }, 30);
   }
+
+  seekBar.addEventListener('keydown', (e) => {
+    if (!state.duration) return;
+    if (e.code === 'ArrowLeft') { e.preventDefault(); window.ottPlay.seekRelative(-5); wakeHud(); }
+    else if (e.code === 'ArrowRight') { e.preventDefault(); window.ottPlay.seekRelative(5); wakeHud(); }
+    else if (e.code === 'Home') { e.preventDefault(); window.ottPlay.seekAbsolute(0); wakeHud(); }
+    else if (e.code === 'End') { e.preventDefault(); window.ottPlay.seekAbsolute(Math.max(0, state.duration - 1)); wakeHud(); }
+  });
 
   seekBar.addEventListener('mousemove', (e) => {
     if (!state.duration) return;
@@ -3005,9 +3238,10 @@
   });
 
   $('btn-up-next-play').addEventListener('click', () => {
+    const targetIdx = typeof state.upNextIndex === 'number' ? state.upNextIndex : state.currentIndex + 1;
     cancelUpNextCountdown();
-    if (state.currentIndex < state.playlist.length - 1) {
-      playEpisodeAtIndex(state.currentIndex + 1, 0);
+    if (targetIdx >= 0 && targetIdx < state.playlist.length) {
+      playEpisodeAtIndex(targetIdx, 0);
     }
   });
   $('btn-up-next-cancel').addEventListener('click', () => {
@@ -3060,7 +3294,7 @@
       const tag = `${shortLang(t.lang)}${ch ? ` ${ch}` : ''}`;
 
       return `
-        <button class="popup-item ${active ? 'active' : ''}" data-aid="${t.id}">
+        <button class="popup-item ${active ? 'active' : ''}" data-aid="${Number(t.id)}">
           <span>${escapeHtml(label)}</span>
           <span class="popup-item-tag">${escapeHtml(tag)} ${active ? '&#10003;' : ''}</span>
         </button>
@@ -3126,8 +3360,8 @@
       const tag = t.external ? 'EXT' : (t.forced ? 'FRC' : (t['hearing-impaired'] ? 'SDH' : shortLang(t.lang || 'SUB')));
 
       return `
-        <button class="popup-item ${active ? 'active' : ''}" data-sid="${t.id}" title="${escapeHtml(baseLabel)}">
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(baseLabel)}</span>
+        <button class="popup-item ${active ? 'active' : ''}" data-sid="${Number(t.id)}" title="${escapeHtml(baseLabel)}">
+          <span class="ellipsis-text">${escapeHtml(baseLabel)}</span>
           <span class="popup-item-tag">${escapeHtml(tag)} ${active ? '&#10003;' : ''}</span>
         </button>
       `;
@@ -3237,7 +3471,7 @@
         <div class="ep-item ${isActive ? 'active' : ''}" data-ep-idx="${idx}">
           <div class="ep-thumb">
             ${thumbHtml}
-            ${pct > 0 ? `<div class="ep-thumb-progress"><div class="ep-thumb-progress-fill" style="width:${pct.toFixed(1)}%"></div></div>` : ''}
+            ${pct > 0 ? `<div class="ep-thumb-progress"><div class="ep-thumb-progress-fill" data-pct="${pct.toFixed(1)}"></div></div>` : ''}
           </div>
           <div class="ep-details">
             <div class="ep-name" title="${escapeHtml(v.title)}">${escapeHtml(v.title)}</div>
@@ -3249,6 +3483,10 @@
         </div>
       `;
     }).join('');
+
+    listEl.querySelectorAll('.ep-thumb-progress-fill[data-pct]').forEach((el) => {
+      el.style.width = `${el.getAttribute('data-pct')}%`;
+    });
 
     listEl.querySelectorAll('[data-ep-idx]').forEach((el) => {
       el.addEventListener('click', () => {
@@ -3281,7 +3519,7 @@
 
   // ================= KEYBOARD SHORTCUTS (VLC-matched + Cheat Sheet) =================
   function isAnyModalOpen() {
-    return ['settings-modal', 'rename-modal', 'trash-modal', 'remove-folder-modal', 'hidden-folders-modal', 'pc-scan-modal', 'shortcuts-modal']
+    return ['settings-modal', 'rename-modal', 'trash-modal', 'remove-folder-modal', 'hidden-folders-modal', 'pc-scan-modal', 'scan-consent-modal', 'shortcuts-modal']
       .some((id) => {
         const el = $(id);
         return el && !el.classList.contains('hidden');
@@ -3359,11 +3597,36 @@
     // Modal Escape handling (always closes modal instead of exiting fullscreen / quitting)
     if (e.code === 'Escape' && isAnyModalOpen()) {
       e.preventDefault();
-      ['settings-modal', 'rename-modal', 'trash-modal', 'remove-folder-modal', 'hidden-folders-modal', 'pc-scan-modal', 'shortcuts-modal'].forEach((id) => {
+      ['settings-modal', 'rename-modal', 'trash-modal', 'remove-folder-modal', 'hidden-folders-modal', 'pc-scan-modal', 'scan-consent-modal', 'shortcuts-modal'].forEach((id) => {
         const el = $(id);
         if (el) el.classList.add('hidden');
       });
       pendingRemoveFolderId = null;
+      renameTargetPath = null;
+      trashTargets = [];
+      return;
+    }
+
+    // Modal focus-trap cycling (H19 / M37)
+    if (e.code === 'Tab' && isAnyModalOpen()) {
+      const openModal = ['settings-modal', 'rename-modal', 'trash-modal', 'remove-folder-modal', 'hidden-folders-modal', 'pc-scan-modal', 'scan-consent-modal', 'shortcuts-modal']
+        .map((id) => $(id))
+        .find((el) => el && !el.classList.contains('hidden'));
+      if (openModal) {
+        const focusables = Array.from(openModal.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+          .filter((el) => el.offsetParent !== null);
+        if (focusables.length > 0) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (e.shiftKey && (document.activeElement === first || !openModal.contains(document.activeElement))) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && (document.activeElement === last || !openModal.contains(document.activeElement))) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }
       return;
     }
 
@@ -3535,6 +3798,11 @@
       e.preventDefault();
       cycleAbLoop();
       wakeHud();
+      return;
+    }
+
+    // M42: ignore unhandled Ctrl/Alt/Meta combos so e.g. Ctrl+F never toggles fullscreen
+    if (ctrl || alt) {
       return;
     }
 
