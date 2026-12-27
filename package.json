@@ -1,12 +1,21 @@
 {
   "name": "ott-play",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "OTT Play - Standalone Offline Windows Desktop Video Player",
   "main": "src/main/main.js",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "start": "electron .",
-    "build": "electron-builder --win nsis --x64",
-    "pack": "electron-builder --dir"
+    "lint": "eslint src scripts tests",
+    "test": "node --test tests/*.test.js",
+    "icon": "node scripts/generate-icon.js",
+    "verify:mpv": "node scripts/verify-mpv.js",
+    "prepack": "node scripts/verify-mpv.js",
+    "pack": "electron-builder --dir --win --x64 --publish never",
+    "prebuild": "node scripts/verify-mpv.js",
+    "build": "electron-builder --win nsis --x64 --publish never"
   },
   "author": "Md Manawwar",
   "license": "MIT",
@@ -19,28 +28,32 @@
     "url": "https://github.com/md-manawwar/OTT-Play/issues"
   },
   "dependencies": {
-    "electron-store": "^8.2.0",
     "koffi": "^3.5.1"
   },
   "devDependencies": {
-    "electron": "^35.1.5",
-    "electron-builder": "^26.0.12"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "eslint": "^9.0.0"
   },
   "build": {
     "appId": "com.ottplay.desktop",
     "productName": "OTT Play",
-    "copyright": "Copyright © 2026 OTT Play",
+    "copyright": "Copyright © 2026 Md Manawwar",
+    "publish": null,
     "directories": {
       "output": "dist",
       "buildResources": "build"
     },
     "files": [
       "src/**/*",
+      "build/icon.png",
       "package.json",
-      "icon.png"
+      "LICENSE",
+      "THIRD-PARTY-NOTICES.md"
     ],
     "asarUnpack": [
-      "node_modules/koffi/**/*"
+      "node_modules/koffi/**/*",
+      "node_modules/@koromix/**/*"
     ],
     "extraResources": [
       {
@@ -49,10 +62,57 @@
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "LICENSE",
+        "to": "LICENSE"
+      },
+      {
+        "from": "THIRD-PARTY-NOTICES.md",
+        "to": "THIRD-PARTY-NOTICES.md"
       }
     ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true,
+      "enableEmbeddedAsarIntegrityValidation": true
+    },
     "fileAssociations": [
-      { "ext": ["mkv", "mp4", "avi", "mov", "webm", "wmv", "flv", "m4v", "ts", "mpg", "mpeg", "3gp", "3g2", "ogv", "ogm", "vob", "mts", "m2ts", "asf", "f4v", "divx", "rmvb", "rm", "mxf", "wtv", "dv"], "name": "OTT Play Video", "role": "Viewer", "icon": "build/icon.ico" }
+      {
+        "ext": [
+          "mkv",
+          "mp4",
+          "avi",
+          "mov",
+          "webm",
+          "wmv",
+          "flv",
+          "m4v",
+          "ts",
+          "mpg",
+          "mpeg",
+          "3gp",
+          "3g2",
+          "ogv",
+          "ogm",
+          "vob",
+          "mts",
+          "m2ts",
+          "asf",
+          "f4v",
+          "divx",
+          "rmvb",
+          "rm",
+          "mxf",
+          "wtv",
+          "dv"
+        ],
+        "name": "OTT Play Video",
+        "role": "Viewer",
+        "icon": "build/icon.ico"
+      }
     ],
     "win": {
       "target": [
@@ -63,10 +123,10 @@
           ]
         }
       ],
-      "icon": "build/icon.ico",
-      "artifactName": "OTT-Play-Setup.exe"
+      "icon": "build/icon.ico"
     },
     "nsis": {
+      "perMachine": false,
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
@@ -75,6 +135,8 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "installerHeaderIcon": "build/icon.ico",
+      "license": "LICENSE",
+      "deleteAppDataOnUninstall": false,
       "include": "build/installer.nsh",
       "artifactName": "OTT-Play-Setup.exe"
     }
