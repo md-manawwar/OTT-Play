@@ -28,12 +28,12 @@
     "url": "https://github.com/md-manawwar/OTT-Play/issues"
   },
   "dependencies": {
-    "koffi": "^3.5.1"
+    "koffi": "^3.6.0"
   },
   "devDependencies": {
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
-    "eslint": "^9.0.0"
+    "eslint": "^10.17.0"
   },
   "build": {
     "appId": "com.ottplay.desktop",
